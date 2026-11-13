@@ -200,6 +200,12 @@ entry:{tier:0,cat:'recon',kick:'вершина 0',title:'Старт: тунел�
    {c:'./summarize.sh ./runs/latest',n:'стиснути у 60 рядків тріажу'},
    {c:'./kothscan.sh -l',n:'що взагалі встановлено'},
   ]},
+  {h:'Скан видно суперникам',bad:1,items:[
+   {c:'ffuf -rate 10 -t 5 ... ; nuclei -rate-limit 20',n:'менше запитів = менше слідів у спільному access.log'},
+   {c:'tail -f /var/log/nginx/access.log | grep -v 10.0.<G>0.10',n:'подивись, хто ще нас сканує'},
+   {c:'nmap + curl + читання коду',n:'80% того, що дасть nuclei, і в 10 разів менше шуму'},
+   {c:'не блокуй їхні скани фаєрволом',n:'бан 3.3; не підкидай фальшиві знахідки — 3.7'},
+  ]},
  ],
  next:['web','flask','ftp','ssh','smb','db','weird','creds','pvelin','pvewin']},
 
