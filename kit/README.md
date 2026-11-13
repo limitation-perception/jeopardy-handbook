@@ -11,6 +11,7 @@ docs/
   PRIVESC-LINUX.md     root на Linux: тріаж → вектори → CVE-таблиця
   PRIVESC-WINDOWS.md   root на Windows: токени, сервіси, ADCS, king.txt
   SCANNERS.md          які сканери запускати і що з них — бан
+  SETUP-WSL.md         встановлення + команди запуску тулз на WSL Ubuntu (не Kali)
   AD-GRAPH.md          стиснутий AD-граф mayfly277 + що з нього застосовне
   RULES-MAP.md         правила → дії: дозволено / сіра зона / бан
   PATCH.md             як закрити дірку й не вбити скоринг
