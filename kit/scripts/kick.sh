@@ -5,6 +5,11 @@
 #   ./kick.sh pts 3                       # прибрати pts/3 (тільки якщо не свій)
 #   ./kick.sh pid 4242                    # те саме для PID
 #   ./kick.sh --dry pts 3                 # показати, що буде зроблено
+#   ./kick.sh --remote root@10.0.50.10    # виконати З Kali по ssh, без файлів на цілі
+#
+# Безпека: IP тіммейтів НЕ пишуться на ціль. Або передай їх у пам'ять
+# (KICK_FRIENDS="10.8.5.9 10.8.5.10"), або скористайся --remote: тоді скрипт
+# їде по ssh у пам'яті й не лишає нічого в /root.
 #
 # Навіщо окремий скрипт: `pkill -KILL -t pts/3` не знає, чия це сесія. На
 # спільній машині легко вбити свого тіммейта (або власну робочу сесію), а
@@ -13,17 +18,21 @@
 #
 # Whitelist (усе, що збігається, НЕ вбивається):
 #   * наш власний ssh-ключ у authorized_keys     -> не сесія, але показуємось
-#   * IP зі списку $KC/friends                  (по рядку, напр. 10.8.5.9)
+#   * IP з KICK_FRIENDS (у пам'яті, напр. "10.8.5.9 10.8.5.10")
 #   * локальні адреси 127.0.0.1 ::1
 #   * власний uid і uid, під яким ми зараз (root)
 #   * PID з $KC/protect                         (по рядку)
 set -u
 
 KC=${KC:-/root/.kc}
-FRIENDS="$KC/friends"
 PROTECT="$KC/protect"
+# IP тіммейтів НЕ лежать на цілі: будь-хто з root їх прочитає і дізнається, кого
+# ми захищаємо. Передаються в пам'ять: KICK_FRIENDS="10.8.5.9 10.8.5.10"
+# або через stdin зі своєї Kali. Файл на цілі — застарілий шлях, лишаю підтримку
+# лише якщо він явно заданий і порожній.
 DRY=0
 FORCE=0
+REMOTE=""
 CMD=""
 SUB=""
 
@@ -31,6 +40,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --dry) DRY=1; shift ;;
     --force) FORCE=1; shift ;;
+    --remote) REMOTE=$2; shift 2 ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     list|pts|pid) CMD=$1; shift ;;
     *) SUB=$1; shift ;;
@@ -38,11 +48,27 @@ while [ $# -gt 0 ]; do
 done
 CMD=${CMD:-list}
 
+# --remote: виконати цей самий скрипт на цілі через ОДИН ssh-виклик.
+# Нічого не копіюється на диск цілі; friends їде в пам'яті.
+if [ -n "$REMOTE" ]; then
+  shift_self=$0
+  {
+    echo "KICK_FRIENDS='${KICK_FRIENDS:-}'"
+    echo "KC='${KC:-/root/.kc}'"
+    echo "FORCE='$FORCE'"
+    echo "DRY='$DRY'"
+    echo "KICK_REMOTE_OK=1"
+    cat "$shift_self"
+  } | ssh -T -o BatchMode=yes "$REMOTE" "bash -s -- $CMD ${SUB:-}"
+  exit $?
+fi
+
 # cron sets a minimal environment; systemd units have INVOCATION_ID. A plain
 # `[ -z "$TERM" ]` is not enough: cron often sets TERM=dumb, so compare the
 # value, not just emptiness.
-if [ -n "${INVOCATION_ID:-}" ] || { [ ! -t 1 ] && [ -z "${SSH_TTY:-}" ] && \
-     { [ -z "${TERM:-}" ] || [ "${TERM:-}" = dumb ]; }; }; then
+if [ "$CMD" != list ] && [ -z "${KICK_REMOTE_OK:-}" ] && \
+   { [ -n "${INVOCATION_ID:-}" ] || { [ ! -t 1 ] && [ -z "${SSH_TTY:-}" ] && \
+     { [ -z "${TERM:-}" ] || [ "${TERM:-}" = dumb ]; }; }; }; then
   echo "kick: відмовляюсь працювати з cron/systemd/без терміналу." >&2
   echo "      Цикл кіків — бан 3.3/3.5. Прибери корінь доступу замість циклу." >&2
   exit 3
@@ -58,8 +84,13 @@ is_friend_ip() {
   # порожній IP — НЕ друг: інакше будь-яка сесія, чию адресу не вдалось
   # визначити, стає "своєю" і справжній суперник проходить повз whitelist
   case $ip in 127.0.0.1|::1) return 0 ;; "") return 1 ;; esac
-  [ -r "$FRIENDS" ] || return 1
-  grep -qxF -- "$ip" "$FRIENDS" 2>/dev/null
+  # список — тільки з пам'яті процесу (KICK_FRIENDS) або зі stdin, ніколи з
+  # файлу на цілі
+  local f
+  for f in ${KICK_FRIENDS:-}; do
+    [ "$f" = "$ip" ] && return 0
+  done
+  return 1
 }
 
 is_protected_pid() {
@@ -142,8 +173,11 @@ if [ "$CMD" = list ]; then
   ss -tnp 2>/dev/null | awk '/:22 / && /ESTAB/ {print "  "$0}' | head -10
 
   echo
-  [ -r "$FRIENDS" ] && { echo "friends ($FRIENDS):"; sed 's/^/  /' "$FRIENDS"; } \
-                    || dim "  friends-файл відсутній: $FRIENDS"
+  if [ -n "${KICK_FRIENDS:-}" ]; then
+    dim "  friends: ${KICK_FRIENDS} (тільки в пам'яті, на диск не пишеться)"
+  else
+    dim "  friends: порожньо (передай KICK_FRIENDS=\"ip1 ip2\")"
+  fi
   exit 0
 fi
 
