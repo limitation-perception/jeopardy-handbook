@@ -264,6 +264,34 @@ lsattr /root/king.txt           # --------------e------- (i і a)
 випадково неможливо. **Додай IP тіммейтів одразу** — це і є «автоматизація
 не-кікання своїх».
 
+### 3.3 Де дивитись, хто взагалі заходив (логи, а не `who`)
+
+`who` читає **utmp**, і туди не потрапляють `ssh -T`, `scp`, `rsync` і взагалі
+будь-яка сесія без pty. Тому `who` показує «нікого», коли суперник уже всередині.
+Правда — в логах sshd:
+
+```bash
+# [TARGET/root] Debian/Ubuntu-сервер
+grep -aE 'Accepted|Failed|session opened' /var/log/auth.log | tail -20
+
+# [TARGET/root] Kali, контейнери, будь-що на systemd — auth.log може не існувати
+journalctl -u ssh --no-pager | grep -E 'Accepted|Failed|session opened' | tail -20
+```
+
+Що шукати:
+
+| Рядок у лозі | Що означає |
+|---|---|
+| `Accepted publickey for root from 10.8.5.12` | чужий ключ у `authorized_keys` |
+| `Failed password for invalid user admin` | брутфорс (сам по собі не страшний) |
+| `session opened for user X` без `pts` | `ssh -T` — саме те, чого не видно у `who` |
+| `Connection closed by authenticating user` багато разів | перебирають ключі |
+| `Received signal 15; terminating` | хтось перезапускає/вбиває sshd |
+
+`kothmon.sh` (секція `auth`) робить це автоматично і **сам визначає джерело**:
+`auth.log` → `secure` → `journald`, і пише, звідки взяв. На Kali без
+`auth.log` стара версія показувала порожнечу — це було виправлено.
+
 Справжнє вибивання — прибрати точку входу, а не сесію:
 
 ```bash

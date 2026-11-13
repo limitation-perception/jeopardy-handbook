@@ -23,12 +23,14 @@ KC=${KC:-/root/.kc}
 FRIENDS="$KC/friends"
 PROTECT="$KC/protect"
 DRY=0
+FORCE=0
 CMD=""
 SUB=""
 
 while [ $# -gt 0 ]; do
   case $1 in
     --dry) DRY=1; shift ;;
+    --force) FORCE=1; shift ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     list|pts|pid) CMD=$1; shift ;;
     *) SUB=$1; shift ;;
@@ -43,7 +45,9 @@ dim()  { printf '\033[2m%s\033[0m\n' "$*"; }
 # ---------- whitelist ----------
 is_friend_ip() {
   local ip=$1
-  case $ip in 127.0.0.1|::1|"") return 0 ;; esac
+  # порожній IP — НЕ друг: інакше будь-яка сесія, чию адресу не вдалось
+  # визначити, стає "своєю" і справжній суперник проходить повз whitelist
+  case $ip in 127.0.0.1|::1) return 0 ;; "") return 1 ;; esac
   [ -r "$FRIENDS" ] || return 1
   grep -qxF -- "$ip" "$FRIENDS" 2>/dev/null
 }
@@ -135,13 +139,22 @@ fi
 
 # ---------- pts / pid ----------
 [ -n "$SUB" ] || { echo "kick: вкажи pts/3 або PID" >&2; exit 2; }
+case $SUB in ''|0|*[!0-9]*) [ "$CMD" = pid ] && { echo "kick: некоректний PID '$SUB'" >&2; exit 2; } ;; esac
 
 if [ "$CMD" = pts ]; then
   case $SUB in pts/*) tty=$SUB ;; *) tty="pts/$SUB" ;; esac
   pid=$(pid_of_tty "$tty")
-  [ -n "$pid" ] || { echo "kick: $tty не в utmp — можливо, це ssh -T (немає tty)"; exit 1; }
+  if [ -z "$pid" ]; then
+    echo "kick: $tty немає в utmp — це ssh -T / sshd@notty (без pty)." >&2
+    echo "      Для таких сесій tty не існує; шукай PID у логах sshd:" >&2
+    echo "        journalctl -u ssh --no-pager | grep -E 'Accepted|session opened' | tail" >&2
+    echo "        або: kick.sh list   (показує notty-сесії з IP і PID)" >&2
+    exit 1
+  fi
 else
   pid=$SUB
+  [ -n "$pid" ] && [ "$pid" != 0 ] || { echo "kick: некоректний PID '$SUB'" >&2; exit 2; }
+  ps -p "$pid" >/dev/null 2>&1 || { echo "kick: pid $pid не існує" >&2; exit 1; }
   tty=$(ps -o tty= -p "$pid" 2>/dev/null | tr -d ' ')
 fi
 
@@ -150,15 +163,18 @@ fi
 me_uid=$(id -u)
 that_uid=$(ps -o uid= -p "$pid" 2>/dev/null | tr -d ' ')
 from=$(session_ip "$tty")
+[ -z "$from" ] && from=$(ip_of_pid "$pid")
 verdict=""
 if is_protected_pid "$pid"; then verdict="protected (у $PROTECT)"; fi
 if [ -z "$verdict" ] && [ "$that_uid" = "$me_uid" ]; then verdict="свій uid ($me_uid)"; fi
 if [ -z "$verdict" ] && is_friend_ip "$from"; then verdict="друг ($from)"; fi
 
-if [ -n "$verdict" ]; then
+if [ -n "$verdict" ] && [ "$FORCE" != 1 ]; then
   green "НЕ вбиваю: $verdict — pid $pid tty ${tty:--} from ${from:--}"
+  dim "  (--force, якщо впевнений, що це не твій)"
   exit 0
 fi
+[ "$FORCE" = 1 ] && [ -n "$verdict" ] && red "FORCE: ігнорую whitelist ($verdict)"
 
 # не наш PID і не друг -> без root не чіпаємо
 if [ "$me_uid" != 0 ] && [ "$that_uid" != "$me_uid" ]; then

@@ -204,14 +204,43 @@ p_flags() {
 }
 
 p_auth() {
-  local f=/var/log/auth.log
-  [ -r "$f" ] || f=/var/log/secure
-  echo "--- auth: failed passwords (last 6)"
-  grep -a 'Failed password' "$f" 2>/dev/null | tail -6 | sed 's/^/  /'
-  echo "--- auth: accepted (last 4)"
-  grep -a 'Accepted' "$f" 2>/dev/null | tail -4 | sed 's/^/  /'
-  echo "--- auth: new users/groups in the last hour"
-  grep -aE 'useradd|groupadd|usermod|chpasswd|new user' "$f" 2>/dev/null | tail -5 | sed 's/^/  /'
+  # auth.log exists on Debian/Ubuntu server images; Kali and many containers log
+  # only to journald, where `grep /var/log/auth.log` silently returns nothing.
+  # So: read whichever source actually has data, and say which one answered.
+  local src="" data=""
+  for f in /var/log/auth.log /var/log/secure; do
+    [ -r "$f" ] && { src=$f; break; }
+  done
+  if [ -z "$src" ] && command -v journalctl >/dev/null 2>&1; then
+    journalctl -u ssh -u sshd --no-pager -n 400 2>/dev/null | grep -q . && src=journald
+  fi
+  if [ -z "$src" ]; then
+    echo "auth source: none readable (no auth.log, no journald access)"
+    return
+  fi
+  echo "auth source: $src"
+  if [ "$src" = journald ]; then
+    data=$(journalctl -u ssh -u sshd --no-pager -n 400 2>/dev/null)
+  else
+    data=$(tail -400 "$src" 2>/dev/null)
+  fi
+
+  echo "--- sshd: успішні входи (хто, звідки, яким ключем)"
+  printf '%s\n' "$data" | grep -a 'Accepted' | tail -8 |
+    sed -E 's/.*Accepted ([a-z]+) for ([^ ]+) from ([^ ]+) port ([0-9]+).*/  \2  \3  (\1)/' | sed 's/^/  /'
+
+  echo "--- sshd: НЕВДАЛІ входи (брутфорс або чужий ключ)"
+  printf '%s\n' "$data" | grep -aE 'Failed publickey|Invalid user|Connection closed by authenticating|maximum authentication' |
+    tail -8 | cut -c1-160 | sed 's/^/  /'
+
+  echo "--- sshd: сесії без pty (наш -T і чужі теж)"
+  printf '%s\n' "$data" | grep -a 'session opened' | tail -6 | cut -c1-140 | sed 's/^/  /'
+
+  echo "--- sshd: нові користувачі / зміна паролів"
+  printf '%s\n' "$data" | grep -aE 'useradd|new user|usermod|chpasswd|password changed' | tail -6 | sed 's/^/  /'
+
+  echo "--- sshd: перезапуск/збій демона (спроба вибити sshd)"
+  printf '%s\n' "$data" | grep -aE 'Received signal|Server listening|error: kex' | tail -5 | sed 's/^/  /'
 }
 
 p_mounts() {
