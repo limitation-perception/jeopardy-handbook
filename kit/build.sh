@@ -63,5 +63,5 @@ if [ "$CHECK" = 1 ]; then
     echo "       /etc/ld.so.preload). run: sudo TAG=TEAM ./build.sh --check"
     exit 1
   fi
-  TAG=${TAG:-cyberbublik} bash "$HERE/src/king/test-king.sh"
+  TAG=${TAG:-mohyla} bash "$HERE/src/king/test-king.sh"
 fi

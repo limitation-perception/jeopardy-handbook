@@ -1,7 +1,8 @@
 #!/bin/bash
 # deploy.sh — install the KotH hill kit on the box you just rooted.
 #
-#   ./deploy.sh -t TEAM [--no-preload] [--interval 100] [--ro]
+#   ./deploy.sh                    # tag "mohyla"
+#   ./deploy.sh -t mohyla --no-preload --interval 100 --ro
 #
 # Copies into /root/.kc (0700), starts kingd, optionally loads kingguard via
 # /etc/ld.so.preload, and plants ONE cron entry as a watchdog. Idempotent:
@@ -13,7 +14,7 @@
 #   * no writes outside /root, /etc/ld.so.preload, /dev/shm, /var/spool/cron.
 set -eu
 
-TEAM=""
+TEAM="mohyla"
 PRELOAD=1
 INTERVAL=100
 RO=""
@@ -34,6 +35,8 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" = 0 ] || { echo "deploy: run as root" >&2; exit 1; }
+# The tag is the scored string the platform reads. Default is our team name;
+# -t overrides it for a scrim or a second team on the same box.
 [ -n "$TEAM" ] || { echo "deploy: -t TEAM required" >&2; exit 2; }
 case $TEAM in *[!A-Za-z0-9._\ -]*) echo "deploy: tag has odd characters" >&2; exit 2 ;; esac
 

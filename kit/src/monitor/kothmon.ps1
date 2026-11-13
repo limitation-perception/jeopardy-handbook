@@ -24,8 +24,8 @@
     (rules 3.3/3.9). Everything is reversible with -Undo.
 
 .EXAMPLE
-    .\kothmon.ps1 -Mode monitor -Tag cyberbublik
-    .\kothmon.ps1 -Mode hold -Tag cyberbublik -Path C:\king.txt
+    .\kothmon.ps1 -Mode monitor -Tag mohyla
+    .\kothmon.ps1 -Mode hold -Tag mohyla -Path C:\king.txt
     .\kothmon.ps1 -Mode hold -Undo -Path C:\king.txt
 #>
 [CmdletBinding()]

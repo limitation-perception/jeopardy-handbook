@@ -2,7 +2,7 @@
 # Local test of kingguard.so + kingd against a throwaway /root/king.txt.
 # Run as root inside a VM (WSL/Ubuntu is fine). Never run on a shared box.
 set -u
-TAG="${TAG:-cyberbublik}"
+TAG="${TAG:-mohyla}"
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 # Prefer the freshly built dist/ over any older copy in /root: a stale library
 # silently tests the wrong code (that is how the tag bug first hid).

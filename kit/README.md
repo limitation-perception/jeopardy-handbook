@@ -5,6 +5,8 @@
 
 ```
 docs/
+  USAGE.md             покроковий гайд: від встановлення до утримання гори
+  visual.html          візуальний довідник (схема шарів, таймлайн, таблиці)
   PLAYBOOK.md          таймлайн етапу 60 хв, що робити в кожну хвилину
   PRIVESC-LINUX.md     root на Linux: тріаж → вектори → CVE-таблиця
   PRIVESC-WINDOWS.md   root на Windows: токени, сервіси, ADCS, king.txt
@@ -36,17 +38,17 @@ scripts/verify-kit.sh  один прогін: LF-перевірка + build + т
 ```bash
 # 1. зібрати (у VM: WSL/Linux, не на Windows-хості)
 ./build.sh                 # тільки компіляція, без root
-sudo TAG=TEAM ./build.sh --check   # + тести (пишуть /root/king.txt і ld.so.preload)
+sudo ./build.sh --check   # + тести (пишуть /root/king.txt і ld.so.preload)
 
 # 2. доставити на Kali
 bash scripts/push.sh --dest kali@192.168.157.133 -i /mnt/c/Users/User/.ssh/kali_ctf
 
 # 3. на Kali — сканери (push кладе kit у ~/ctf/kothkit)
-ssh kali 'cd ~/ctf/kothkit && ./kothscan.sh -H 10.0.N0.10 -b web && ./summarize.sh ./runs/latest'
+ssh kali 'cd ~/ctf/kothkit && ./kothscan.sh -H 10.0.<G>0.10 -b web && ./summarize.sh ./runs/latest'
 
 # 4. на цілі, коли є root
-cd /root/.kc && bash deploy.sh -t 'TEAM'
-/root/.kc/kothmon.sh -t 'TEAM'
+cd /root/.kc && bash deploy.sh          # тег за замовчуванням: mohyla
+/root/.kc/kothmon.sh -t mohyla
 ```
 
 ## Ключові рішення і чому саме так
