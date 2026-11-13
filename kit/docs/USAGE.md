@@ -72,23 +72,40 @@ ssh -T "$T" 'bash -s'                           < kothmon.sh   # дашборд
 > ⚠ Порядок опцій ssh: `ssh -T "$T"`, а не `ssh "$T" -T`. Друге часто працює,
 > але частина версій ssh вважає все після хоста віддаленою командою.
 
-### Бінарники: один раз на ціль
+### Як файли опиняються в `/root/.kc`
 
-`< deploy.sh` везе **лише сам скрипт**. `kingd`, `kingguard.so`, `kgremove`,
-`procscan` мусять уже лежати в `/root/.kc` — вони працюють із `/proc` і
-`ld.so.preload` цілі, ззовні їх не замінити. Без них `deploy.sh` чесно скаже:
+Три різні речі, і плутанина між ними — причина «чому в /root/.kc порожньо»:
 
-```
-deploy: немає: kingd kingguard.so kgremove procscan
-  По stdin скрипт приносить тільки себе.
-```
+| Що | Звідки береться | Чим доставляється |
+|---|---|---|
+| `kingd`, `kingguard.so`, `kgremove`, `procscan` | `dist/` на Kali | `tar -czf - ... \| ssh 'tar -xzf -'` |
+| `deploy.sh`, `kothmon.sh`, `teamenv.sh`, `kick.sh` | `dist/` на Kali | **те саме** — окремим tar-пайпом |
+| `king.txt`, `/etc/ld.so.preload`, `/etc/cron.d/.kc` | створює `deploy.sh` | автоматично під час запуску |
 
-Доставка одним tar-пайпом (без scp):
+`ssh -T "$T" < deploy.sh` везе **лише сам deploy.sh** у пам'ять. Він не може
+привезти з собою сусідні файли — це stdin, а не архів.
+
+Тому повна доставка — **один tar-пайп на все**:
 
 ```bash
-tar -C ~/ctf/kothkit -czf - kingd kingguard.so kgremove procscan \
+# [KALI] раз на ціль (після кожного ресету)
+tar -C ~/ctf/kothkit -czf - \
+    kingd kingguard.so kgremove procscan \
+    deploy.sh kothmon.sh teamenv.sh kick.sh \
   | ssh -T "$T" 'mkdir -p /root/.kc && tar -C /root/.kc -xzf -'
+
+# [KALI] запустити встановлення
+ssh -T "$T" 'bash -s -- -t mohyla' < ~/ctf/kothkit/deploy.sh
 ```
+
+Якщо забути скрипти у tar'і, `deploy.sh` попередить:
+
+```
+deploy: без цих скриптів частина функцій недоступна: kothmon.sh teamenv.sh kick.sh
+  достав одним пайпом: ...
+```
+
+Демон при цьому все одно підніметься — без них втрачаєш лише `kothmon`/`kick`.
 
 ### Повний цикл етапу — 4 команди
 
@@ -97,11 +114,13 @@ tar -C ~/ctf/kothkit -czf - kingd kingguard.so kgremove procscan \
 T=root@$(./teamenv.sh --target-only)
 
 # 1. раз на ціль: бінарники
-tar -C ~/ctf/kothkit -czf - kingd kingguard.so kgremove procscan \
+tar -C ~/ctf/kothkit -czf - \
+    kingd kingguard.so kgremove procscan \
+    deploy.sh kothmon.sh teamenv.sh kick.sh \
   | ssh -T "$T" 'mkdir -p /root/.kc && tar -C /root/.kc -xzf -'
 
 # 2. взяти гору
-ssh -T "$T" < deploy.sh
+ssh -T "$T" 'bash -s -- -t mohyla' < deploy.sh
 
 # 3. перевірити, що гора наша
 ssh -T "$T" < kothmon.sh | grep -A1 '## king'

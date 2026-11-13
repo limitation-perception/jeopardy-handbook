@@ -36,7 +36,7 @@ TEAM="mohyla"
 PRELOAD=1
 INTERVAL=100
 RO=""
-KC=/root/.kc
+KC=${KC:-/root/.kc}   # можна перекрити (тести, інший каталог)
 KING=/root/king.txt
 # $0 = "bash" коли скрипт прийшов по stdin — тоді сусідніх файлів немає
 case ${0##*/} in bash|sh|dash) SRC="" ;; *) SRC=$(cd -- "$(dirname -- "$0")" 2>/dev/null && pwd) ;; esac
@@ -78,12 +78,30 @@ fi
 
 echo "[1/6] staging $KC"
 install -d -m 0700 "$KC"
-install -m 0755 "$SRC/kingd"        "$KC/kingd"
-install -m 0755 "$SRC/kgremove"     "$KC/kgremove"
-install -m 0755 "$SRC/procscan"     "$KC/procscan"
-install -m 0755 "$SRC/kothmon.sh"   "$KC/kothmon.sh"
-install -m 0755 "$SRC/teamenv.sh"   "$KC/teamenv.sh"
-install -m 0755 "$SRC/kick.sh"      "$KC/kick.sh"
+# Бінарники: з $SRC, якщо він є; при пайпі вони мають уже лежати в $KC
+if [ -n "$SRC" ]; then
+  for f in kingd kgremove procscan; do
+    [ -f "$SRC/$f" ] && install -m 0755 "$SRC/$f" "$KC/$f"
+  done
+fi
+# Скрипти, що лежать поруч із deploy.sh. При пайпі (ssh ... < deploy.sh)
+# вони НЕ приїжджають автоматично — їх треба доставити окремо.
+if [ -n "$SRC" ]; then
+  for f in kothmon.sh teamenv.sh kick.sh; do
+    [ -f "$SRC/$f" ] && install -m 0755 "$SRC/$f" "$KC/$f"
+  done
+else
+  missing=""
+  for f in kothmon.sh teamenv.sh kick.sh; do
+    [ -e "$KC/$f" ] || missing="$missing $f"
+  done
+  if [ -n "$missing" ]; then
+    echo "deploy: без цих скриптів частина функцій недоступна:$missing" >&2
+    echo "  достав одним пайпом:" >&2
+    echo "    tar -C ~/ctf/kothkit -czf - kothmon.sh teamenv.sh kick.sh \\" >&2
+    echo "      | ssh -T root@TARGET 'tar -C /root/.kc -xzf -'" >&2
+  fi
+fi
 install -m 0755 "$SRC/kingguard.so" "$KC/kingguard.so"
 printf '%s\n' "$TEAM" >"$KC/tag"
 chmod 0600 "$KC/tag"
