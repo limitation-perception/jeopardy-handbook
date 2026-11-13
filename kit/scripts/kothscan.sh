@@ -167,7 +167,15 @@ web_bundle() {
     done'
   if have nikto; then run nikto 900 nikto -host "$URL" -maxtime 600s -nointeractive; else say "-- nikto absent"; fi
   if have dalfox; then run dalfox 600 dalfox url "$URL" --skip-bav --silence; else say "-- dalfox absent"; fi
-  if have testssl.sh; then run testssl 600 testssl.sh --quiet --severity HIGH "$HOST:443"; else say "-- testssl absent"; fi
+  # testssl.sh needs its etc/ cipher maps; without them it only prints
+  # "No cipher mapping file found". Check usability, not just presence.
+  if have testssl.sh; then
+    if testssl.sh --version 2>&1 | grep -qi 'No cipher mapping'; then
+      say "-- testssl.sh встановлений, але без etc/ (cipher maps) — пропускаю"
+    else
+      run testssl 300 testssl.sh --quiet --severity HIGH "$HOST:443"
+    fi
+  else say "-- testssl absent"; fi
   if have ffuf; then
     if [ -r /usr/share/wordlists/dirb/common.txt ]; then
       # -timeout 5 і -maxtime: без них ffuf може висіти на повільному сервісі

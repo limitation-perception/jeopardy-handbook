@@ -71,6 +71,26 @@ ls ~/.local/nuclei-templates | head
 
 \* `dalfox`/`testssl` на цій Kali відсутні — скрипт друкує `absent` і йде далі.
 
+## Фактичний стан тулз на нашій Kali (перевірено 13.11)
+
+| Є | Шлях |
+|---|---|
+| `nmap` `masscan` `nikto` `nuclei` `ffuf` `whatweb` `gobuster` `wpscan` `sqlmap` | `/usr/bin/` |
+| `dalfox` | `~/go/bin/` |
+| `semgrep` `bandit` | `~/.local/bin/` |
+| `trivy` | `/usr/local/bin/` (docker-обгортка) |
+| `trufflehog` | `/usr/local/bin/` |
+| `lynis` `rkhunter` `chkrootkit` `clamscan` | `/usr/sbin/`, `/usr/bin/` |
+| `linpeas` | `/usr/share/linpeas/linpeas.sh` |
+| `nuclei` шаблони | `~/.local/nuclei-templates` — **14 225 yaml** |
+
+| Немає | Чому | Наслідок |
+|---|---|---|
+| `testssl.sh` | потрібні `etc/` cipher-maps, які з цієї мережі не дістати | `kothscan` перевіряє працездатність і **пропускає** крок із повідомленням; TLS-аудит на KotH цінності не має |
+| `LinEnum` | не встановлений | `host`-бандл друкує підказку залити по stdin |
+
+`PATH` для `dalfox`/`semgrep`/`bandit` додано в `~/.zshrc` і `~/.bashrc`.
+
 ## Легальність кожного інструмента (правила 3.3–3.9)
 
 | Тула | Дозволено? | Умова |
