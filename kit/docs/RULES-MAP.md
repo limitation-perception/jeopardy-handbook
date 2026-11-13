@@ -86,7 +86,9 @@
    - Вимкнути розширення з AI-асистентами (Sidebar AI, Grammarly AI, Merlin).
 4. **Фонові служби та демони:**
    - Зупинити та вимкнути локальні сервіси:
-     `[Kali/Host] sudo systemctl stop ollama localai docker 2>/dev/null`
+     `[Kali/Host] sudo systemctl stop ollama localai 2>/dev/null`
+     ⚠ **не** зупиняй `docker`: наш `trivy` — це docker-обгортка
+     (`scripts/install-tools.sh`), і без демона він перестане працювати.
 5. **Shell & CLI плагіни:**
    - Вимкнути AI-плагіни автодоповнення для Zsh/Bash (`zsh-autocomplete-ai`, `gh copilot alias`).
 6. **Захисне блокування у `/etc/hosts` (щоб фоновий процес не зробив запит випадково).**

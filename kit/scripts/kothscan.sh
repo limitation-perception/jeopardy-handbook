@@ -171,7 +171,11 @@ host_bundle() {
   ssh_run suid 300 'find / -xdev -perm -4000 -type f 2>/dev/null'
   ssh_run cron-writable 300 'ls -la /etc/cron.* /var/spool/cron 2>/dev/null; find /etc/cron* -writable 2>/dev/null'
   ssh_run services 200 'ss -tlnp 2>/dev/null; systemctl list-units --type=service --state=running --no-pager 2>/dev/null | head -30'
+  ssh_run clamav-webshells 600 'command -v clamscan >/dev/null 2>&1 && clamscan -r -i --include="\\.(php|phtml|jsp|aspx?)$" /var/www /opt /srv 2>/dev/null | tail -30 || echo "clamscan absent"'
   ssh_run creds-hunt 600 'grep -rIl --include=*.php --include=*.env --include=*.yml --include=*.conf -E "password|passwd|DB_PASS" /var/www /opt /srv 2>/dev/null | head -20'
+  # LinEnum is quieter than linpeas and survives when linpeas' colour codes
+  # annoy a parser; run both when present.
+  ssh_run linenum 900 'for p in /opt/LinEnum.sh /tmp/.ks/LinEnum.sh /usr/share/linenum/LinEnum.sh; do [ -r "$p" ] && bash "$p" 2>/dev/null; done'
   if have lynis; then ssh_run lynis 1800 'lynis audit system --pentest --quiet 2>/dev/null | tail -80'; fi
   ssh_run rootkit 600 'rkhunter --check --sk 2>/dev/null | tail -40; chkrootkit 2>/dev/null | grep -i infected'
 }

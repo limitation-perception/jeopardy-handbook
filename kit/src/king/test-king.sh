@@ -50,6 +50,8 @@ rm -f /etc/ld.so.preload
 chattr -i -a "$K" 2>/dev/null
 
 echo "== 1. preload hooks: write attempts lose"
+# K and SO must be visible inside the subshell as well as for LD_PRELOAD
+export K SO TAG
 LD_PRELOAD=$SO KG_TAG=$TAG bash -c '
   set +e
   echo attacker > /root/king.txt 2>/dev/null && echo "  (echo returned 0)" || echo "  (echo failed: $?)"
@@ -57,7 +59,17 @@ LD_PRELOAD=$SO KG_TAG=$TAG bash -c '
   python3 -c "open(\"/root/king.txt\",\"w\").write(\"py\")" 2>/dev/null || echo "  (python failed)"
   dd if=/dev/zero of=/root/king.txt bs=1 count=4 2>/dev/null || echo "  (dd failed)"
   chattr -i -a /root/king.txt 2>/dev/null || echo "  (chattr -i -a failed)"
+  # chmod 000 on the REAL file is exactly what breaks scoring for all three
+  # teams, so it is exercised and immediately repaired. This only runs inside a
+  # disposable container/WSL root, never on a live box.
   chmod 000 /root/king.txt 2>/dev/null
+  got=$(stat -c %a /root/king.txt 2>/dev/null)
+  if [ "$got" = "644" ]; then
+    echo "  (chmod 000 on king.txt was forced back to 644)"
+  else
+    echo "  (chmod 000 STUCK at $got - restoring)"
+    chmod 644 /root/king.txt 2>/dev/null
+  fi
   rm -f /root/king.txt 2>/dev/null || echo "  (rm failed)"
   mv /root/king.txt /root/k2 2>/dev/null || echo "  (mv failed)"
   ln /root/king.txt /tmp/k3 2>/dev/null || echo "  (ln failed)"

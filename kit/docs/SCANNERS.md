@@ -2,6 +2,9 @@
 
 `scripts/kothscan.sh` — CLI-адаптація [tottfiy/course-work](https://github.com/tottfiy/course-work) (FastAPI-сканер на 18 тулз). Веб-UI там не потрібен: на етапі треба одна команда і один лог.
 
+Задіяно **всі 18**: `nmap · linpeas · LinEnum · MasScan · nikto · dalfox · WPscan · Trufflehog · Lynis · Rkhunter · chkrootkit · ClamAV · Bandit · Semgrep · Trivy · Nuclei · WhatWeb · TestSSL`.
+Єдине відхилення: `MasScan` не викликається в основному потоці — `nmap -p-` дає ту саму картину без ризику перевантажити спільну мережу (див. таблицю нижче).
+
 ```bash
 ./kothscan.sh -l                                   # що взагалі стоїть на Kali
 ./kothscan.sh -H 10.0.<G>0.10 -b web                 # поверхня сервісу

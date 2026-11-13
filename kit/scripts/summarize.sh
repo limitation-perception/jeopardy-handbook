@@ -59,6 +59,12 @@ done
 hdr "linpeas: top red/yellow"
 [ -f "$D"/linpeas.txt ] && grep -aE '\[CVE|SUID|sudo|Capabilit|Writable|password' "$D"/linpeas.txt | head -25 | hit
 
+hdr "webshells / AV hits (clamav)"
+[ -f "$D"/clamav-webshells.txt ] && grep -vE 'clamscan absent|^$' "$D"/clamav-webshells.txt | head -10 | hit
+
+hdr "LinEnum: high-signal lines"
+[ -f "$D"/linenum.txt ] && grep -aiE '\[\+\].*(SUID|sudo|writable|cron|password|ssh)' "$D"/linenum.txt | head -12 | hit
+
 hdr "writable cron / units"
 [ -f "$D"/cron-writable.txt ] && grep -vE '^total|^d' "$D"/cron-writable.txt | head -12 | hit
 
