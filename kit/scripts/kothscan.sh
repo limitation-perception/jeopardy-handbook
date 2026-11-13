@@ -155,27 +155,42 @@ web_bundle() {
   run nmap-web 600 nmap -Pn -sC -sV --script "http-title,http-headers,http-enum,http-shellshock" \
       -p 80,443,8080,8000,5000,3000,8443 "$HOST"
   if have whatweb; then run whatweb 300 whatweb -a 3 "$URL"; else say "-- whatweb absent"; fi
-  if have nikto; then run nikto 900 nikto -host "$URL" -maxtime 600s -nointeractive; else say "-- nikto absent"; fi
-  if have nuclei; then
-    # severity + tags chosen to avoid the dos template family entirely
-    run nuclei 1200 nuclei -u "$URL" -severity critical,high,medium \
-        -tags cve,exposure,misconfig,default-login,tech -exclude-tags dos,fuzz \
-        -timeout 8 -retries 1 -rate-limit 60 -jsonl
-  else say "-- nuclei absent"; fi
-  if have dalfox; then run dalfox 600 dalfox url "$URL" --skip-bav --silence; else say "-- dalfox absent"; fi
-  if have testssl.sh; then run testssl 600 testssl.sh --quiet --severity HIGH "$HOST:443"; else say "-- testssl absent"; fi
-  if have ffuf; then
-    if [ -r /usr/share/wordlists/dirb/common.txt ]; then
-      run ffuf-dirs 600 ffuf -s -w /usr/share/wordlists/dirb/common.txt -u "$URL/FUZZ" \
-          -mc 200,204,301,302,401,403 -t 40 -rate 40
-    else say "-- ffuf present, wordlist missing"; fi
-  fi
-  # quick manual probes that cost nothing and often win a stage
+  # probes — 12 curl-запитів, ~2 с, і саме вони знаходять .env/.git/backup.
+  # Тому ДО ffuf/nuclei: якщо часу обмаль, ці шляхи вже перевірені.
   run probes 120 bash -c '
     for p in /koth /flag /flags /king.txt /api /admin /.git/config /.env /backup.zip /phpinfo.php /server-status; do
       code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "'"$URL"'$p")
       [ "$code" != 404 ] && echo "$code $p"
     done'
+  if have nikto; then run nikto 900 nikto -host "$URL" -maxtime 600s -nointeractive; else say "-- nikto absent"; fi
+  if have dalfox; then run dalfox 600 dalfox url "$URL" --skip-bav --silence; else say "-- dalfox absent"; fi
+  if have testssl.sh; then run testssl 600 testssl.sh --quiet --severity HIGH "$HOST:443"; else say "-- testssl absent"; fi
+  if have ffuf; then
+    if [ -r /usr/share/wordlists/dirb/common.txt ]; then
+      # -timeout 5 і -maxtime: без них ffuf може висіти на повільному сервісі
+      # хвилинами. На етапі 90 с достатньо, щоб знайти головні шляхи.
+      run ffuf-dirs 90 ffuf -s -w /usr/share/wordlists/dirb/common.txt -u "$URL/FUZZ" \
+          -mc 200,204,301,302,401,403 -t 40 -rate 60 -timeout 4 -maxtime 60
+    else say "-- ffuf present, wordlist missing"; fi
+  fi
+  # quick manual probes that cost nothing and often win a stage
+  # nuclei йде ОСТАННІМ: він найдовший і може зайняти весь бюджет часу.
+  # Якщо він зависне, решта бандла вже зібрана.
+  if have nuclei; then
+    # First run of nuclei downloads templates and can hang for minutes. On a
+    # stage that is fatal, so: use what is on disk, never auto-update, and say
+    # so loudly when there are no templates at all.
+    if ! ls "$HOME"/nuclei-templates /root/nuclei-templates >/dev/null 2>&1; then
+      say "-- nuclei: шаблонів немає на диску, пропускаю (на етапі не качати!)"
+      say "   підготуй заздалегідь: nuclei -update-templates"
+    else
+    # severity + tags chosen to avoid the dos template family entirely
+    run nuclei 1200 nuclei -u "$URL" -severity critical,high,medium \
+        -duc \
+        -tags cve,exposure,misconfig,default-login,tech -exclude-tags dos,fuzz \
+        -timeout 8 -retries 1 -rate-limit 60 -jsonl
+    fi
+  else say "-- nuclei absent"; fi
 }
 
 # ---------------- host (through ssh) ----------------
