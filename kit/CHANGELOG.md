@@ -137,24 +137,6 @@ ASCII-kickout, масовий `taskkill` — це DoS/саботаж спіль�
 
 ---
 
-## 5a. Доповнення: Broken Access Control (IDOR + JWT)
-
-Додано клас вразливостей, якого не було: **Broken Access Control** (OWASP A01) —
-підвиди IDOR і JWT-маніпуляція. Покрито і з боку атаки, і з боку патчу.
-
-| Файл | Що додано |
-|---|---|
-| `docs/PATCH.md` | клас **13. JWT** (`algorithms=["HS256"]`, ротація `SECRET_KEY`, RS256→HS256 confusion, verify `alg:none`→401) і клас **14. IDOR / Broken Access Control** (перевірка `owner_id`, `@admin_only`-декоратор, PHP-аналог, verify чужий id→403) |
-| `koth_handbook.md` | §4 — блок **IDOR / Broken Access Control** (перебір id, `ffuf`, param-tampering); §5 — розгорнутий блок **JWT Manipulation** (`alg:none`, hashcat `-m 16500`, `jwt_tool`, `flask-unsign`) |
-| `docs/visual.html` | у вузлі `flask` — група «JWT (підробка = обхід авторизації)»; у вузлі `web` — група «IDOR / Broken Access Control»; у вузлі `patch` — група «JWT / IDOR» |
-| `koth_map.html` | ті самі доповнення у вузлах `web`, `flask`, `patch` |
-| `docs/RULES-MAP.md` | п.4 списку дозволених правок розширено на «Broken Access Control (IDOR/JWT)» |
-
-Межа: рецепти не прогнані проти реального самописного сервісу (як і решта
-веб-частини) — перевірено лише синтаксис payload'ів і патч-сніпетів.
-
----
-
 ## 6. Що перевірено і як
 
 ```
