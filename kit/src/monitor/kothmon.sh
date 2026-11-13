@@ -164,6 +164,24 @@ p_tamper() {
   [ $found = 0 ] && echo "  none"
   echo "--- recently modified binaries (last hour, /usr/bin /usr/sbin /bin)"
   find /usr/bin /usr/sbin /bin -maxdepth 1 -type f -mmin -60 2>/dev/null | head -10 | sed 's/^/  /'
+  echo "--- unix sockets owned by other users (tmux/screen hijack = instant root, THM Lion)"
+  # tmux -S <path> puts the socket wherever you say, so a name glob misses it.
+  # Find sockets by type and judge by owner: any socket we can connect to that
+  # belongs to root or another user is a potential session to attach to.
+  local socks
+  socks=$(find /tmp /var/tmp /dev/shm /var/run /run -maxdepth 3 -type s 2>/dev/null |
+          grep -vE '/(systemd|dbus|docker|containerd|snapd|mysql|postgres|\.X11)' | head -12)
+  if [ -n "$socks" ]; then
+    for sock in $socks; do
+      echo "  $sock owner=$(stat -c '%U:%G %a' "$sock" 2>/dev/null)"
+    done
+  else
+    echo "  none"
+  fi
+  # real tmux/screen SERVERS only: match the process name, never the command line
+  # (a monitor run from a shell whose command line mentions tmux is not a server)
+  ps -eo user,pid,comm 2>/dev/null | awk '$3=="tmux"||$3=="tmux: server"||$3=="screen"{print "  "$0}' | head -6
+  echo "    attach: TMUX=<socket>,<pid>,0 tmux   |   screen -x <user>/<session>"
   echo "--- competitor shells visible on their pts (tail -F is legal recon, run it manually)"
   ls -l /dev/pts/* 2>/dev/null | awk '$1 ~ /^crw/ {print "  "$NF" user="$(stat -c %U "$NF" 2>/dev/null)}' | head
 }
@@ -173,6 +191,8 @@ p_flags() {
   echo "--- flag-like files (read-only check, nothing is modified)"
   find / -xdev \( -name 'flag*.txt' -o -name 'flag' -o -name 'user.txt' \) 2>/dev/null |
     grep -vE '^/(proc|sys)' | head -20 | sed 's/^/  /'
+  # game dirs: THM Fortune hid flags in /usr/games, /usr/local/games, /geama
+  ls -la /usr/games/flag /usr/local/games/flag /var/games/flag /geama/flag 2>/dev/null | sed 's/^/  /'
   echo "--- flag strings in web/app trees"
   grep -rilE 'bestctf\{|thm\{|HTB\{' /home /var/www /opt /srv /var/tmp 2>/dev/null | head -10 | sed 's/^/  /'
 }
