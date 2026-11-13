@@ -1,6 +1,6 @@
-# shell and C sources MUST stay LF: a CRLF .sh dies with "$\x27\r\x27: command not found"
-*.sh   text eol=lf
-*.c    text eol=lf
-*.h    text eol=lf
-*.ps1  text eol=crlf
-*.md   text eol=lf
+# Every text file stays LF. Windows git would otherwise rewrite *.sh and *.c
+# to CRLF on checkout, and a CRLF shell script dies with "$\x27\r\x27: command not found".
+* text eol=lf
+# Binary-ish or generated:
+*.o   binary
+*.so  binary
