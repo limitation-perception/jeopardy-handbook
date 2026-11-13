@@ -201,7 +201,7 @@ systemctl is-active <service>
 echo "$(date -Is) patched <vuln> in <file>" >> /root/.kc/changes.log
 ```
 
-**Ніколи:** `chmod 000 /root/king.txt`, видаляти файли прапорців, міняти шлях, який читає скоринг, вбивати health-check платформи.
+**Ніколи:** змінювати права/власника `/root/king.txt` (`chmod`/`chown`/`attrib`) — вони належать організаторам, kit їх не чіпає; видаляти файли прапорців; міняти шлях, який читає скоринг; вбивати health-check платформи.
 
 ---
 

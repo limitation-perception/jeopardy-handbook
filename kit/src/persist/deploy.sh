@@ -61,8 +61,11 @@ chmod 0600 /etc/kingguard.tag
 echo "[2/6] king.txt -> $TEAM"
 chattr -i -a "$KING" 2>/dev/null || true
 printf '%s\n' "$TEAM" >"$KING"
-chmod 0644 "$KING"
-chown 0:0 "$KING"
+# Deliberately NO chmod/chown on the scored file. Its mode and owner belong to
+# whatever the organisers set up; changing them is how scoring breaks (chmod 000
+# or a deny-ACE makes the file unreadable and nobody gets points). We only write
+# content. If the mode is already unreadable that is the organisers' state, not
+# ours to "fix".
 
 echo "[3/6] starting kingd (interval ${INTERVAL}ms${RO:+, ro})"
 # kingd daemonises, so $! is not its pid and `pkill -f kingd` can hit unrelated

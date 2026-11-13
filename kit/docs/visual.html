@@ -586,6 +586,11 @@ king:{tier:3,cat:'hold',kick:'етап 3',title:'Взяти гору',tag:'5–7
   {h:'Якщо щось не так',items:[
    {c:'bash deploy.sh',n:'теги в /root/.kc/tag і /etc/kingguard.tag розійшлися → перезапише обидва'},
   ]},
+  {h:'Права файлу — не наша справа',bad:1,items:[
+   {c:'chmod 644 /root/king.txt',n:'НЕ роби: mode належить організаторам, kit його не змінює'},
+   {c:'chown root:root /root/king.txt',n:'НЕ роби: те саме'},
+   {c:'chmod 000 /root/king.txt',n:'тим більше: скоринг перестане читати — очки не йдуть нікому'},
+  ]},
  ],
  next:['hold','mon','kick','patch','nope']},
 

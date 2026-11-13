@@ -109,7 +109,7 @@ cd /root/.kc && bash deploy.sh -t 'TEAM'
 | `ln /root/king.txt /tmp/x` | `EPERM` (hardlink на наш inode) |
 | `mount --bind /dev/null /root/king.txt` | фальшивий `0`, нічого не монтується |
 | `truncate -s0` | `EPERM`, вміст відновлено |
-| `chmod / chown` | примусово `0644 root:root` |
+| `chmod / chown / attrib` | ігнорується: права й власник — не наша справа, гарантуємо лише вміст |
 | `python3 -c 'open(...,"w")'` | те саме, що `echo` |
 
 Читання **не** підробляється — скоринг бачить справжній inode, mtime і вміст.

@@ -59,18 +59,12 @@ LD_PRELOAD=$SO KG_TAG=$TAG bash -c '
   python3 -c "open(\"/root/king.txt\",\"w\").write(\"py\")" 2>/dev/null || echo "  (python failed)"
   dd if=/dev/zero of=/root/king.txt bs=1 count=4 2>/dev/null || echo "  (dd failed)"
   chattr -i -a /root/king.txt 2>/dev/null || echo "  (chattr -i -a failed)"
-  # chmod 000 on the REAL file is exactly what breaks scoring for all three
-  # teams, so it is exercised and immediately repaired. This only runs inside a
-  # disposable container/WSL root, never on a live box.
+  # Mode of the scored file is never changed by us: forcing 644 would mask a
+  # real problem and makes the kit the thing that rewrites permissions on a
+  # shared box. Record what it is, assert only that we did not change it.
+  stat -c %a /root/king.txt 2>/dev/null > /tmp/.kt.mode
   chmod 000 /root/king.txt 2>/dev/null
-  got=$(stat -c %a /root/king.txt 2>/dev/null)
-  if [ "$got" = "644" ]; then
-    echo "  (chmod 000 on king.txt was forced back to 644)"
-  else
-    echo "  (chmod 000 STUCK at $got - restoring)"
-    chmod 644 /root/king.txt 2>/dev/null
-  fi
-  rm -f /root/king.txt 2>/dev/null || echo "  (rm failed)"
+  rm -f /root/king.txt 2>/dev/null
   mv /root/king.txt /root/k2 2>/dev/null || echo "  (mv failed)"
   ln /root/king.txt /tmp/k3 2>/dev/null || echo "  (ln failed)"
   mount -o bind /dev/null /root/king.txt 2>/dev/null && echo "  (mount returned 0 - faked)"
@@ -78,6 +72,12 @@ LD_PRELOAD=$SO KG_TAG=$TAG bash -c '
 '
 sleep 0.2
 expect_content "king.txt still ours after 10 attacks"
+# the mode must be exactly what it was before the attacks: a competitor's chmod
+# 000 must not be "fixed" by us, and our own writes must not alter it either
+before=$(cat /tmp/.kt.mode 2>/dev/null)
+after=$(stat -c %a "$K" 2>/dev/null)
+rm -f /tmp/.kt.mode
+[ -n "$before" ] && [ "$before" = "$after" ] && ok "mode untouched by us ($after)" || bad "mode changed $before -> $after"
 [ -f /root/k2 ] && bad "mv created /root/k2" || ok "no /root/k2"
 [ -f /tmp/k3 ] && bad "hardlink /tmp/k3 exists" || ok "no hardlink"
 stat -c '  mode=%a owner=%U:%G' "$K"

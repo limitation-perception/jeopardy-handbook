@@ -12,7 +12,9 @@
  *                                                 is ours);
  *   unlink/rename/link/mount on king.txt        -> EPERM or a silent no-op;
  *   ioctl(FS_IOC_SETFLAGS)                     -> protection flags cannot be cleared;
- *   chmod/chown on king.txt                    -> forced 0644 root:root;
+ *   chmod/chown on king.txt                    -> ignored: mode and owner are
+ *                                                 the organisers' business, we
+ *                                                 only guarantee the content;
  *   /etc/ld.so.preload, this .so, the tag file  -> hidden from read/ls, writes EPERM;
  *   PIDs with gid == HIDDEN_GID                 -> invisible in /proc listings.
  *
@@ -528,12 +530,16 @@ int truncate64(const char *path, off_t len)
 	return truncate(path, len);
 }
 
+/* Mode and owner of the scored file are NOT ours to manage. Forcing 0644 here
+ * would mask a real problem (an organisers' 0644 that a competitor turned into
+ * 000) and, worse, would make us the ones who silently rewrite ACL-ish state on
+ * a shared box. We only guarantee the content. */
 int chmod(const char *path, mode_t mode)
 {
 	INIT();
 	if (is_king(path)) {
-		enforce_tag();
-		mode = 0644;
+		enforce_tag();		/* content, not mode */
+		return 0;		/* report success, change nothing */
 	} else if (is_secret(path)) {
 		RESOLVE(r_chmod, "chmod");
 		return r_chmod(path, mode);	/* unlisted, not un-chmodable */
@@ -546,7 +552,8 @@ int fchmod(int fd, mode_t mode)
 {
 	INIT();
 	if (fd_is_king(fd))
-		mode = 0644;
+		return 0;		/* see chmod(): content only, mode untouched */
+	(void)mode;		/* unused on this path */
 	RESOLVE(r_chmod, "chmod");
 	return (int)syscall(SYS_fchmod, fd, mode);
 }
@@ -561,10 +568,8 @@ int fchmodat(int dirfd, const char *path, mode_t mode, int flags)
 int chown(const char *path, uid_t uid, gid_t gid)
 {
 	INIT();
-	if (is_king(path)) {
-		uid = 0;
-		gid = 0;
-	}
+	if (is_king(path))
+		return 0;		/* owner of the scored file is not ours to change */
 	/* chown on our own files is allowed on purpose: root must be able to
 	 * repair or hand over the kit without a static binary. */
 	RESOLVE(r_chown, "chown");
