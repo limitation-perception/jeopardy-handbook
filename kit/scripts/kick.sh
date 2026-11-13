@@ -1,0 +1,182 @@
+#!/bin/bash
+# kick.sh — прибрати чужу сесію, не зачепивши своїх.
+#
+#   ./kick.sh list                        # хто зараз на машині: свої / чужі / невідомі
+#   ./kick.sh pts 3                       # прибрати pts/3 (тільки якщо не свій)
+#   ./kick.sh pid 4242                    # те саме для PID
+#   ./kick.sh --dry pts 3                 # показати, що буде зроблено
+#
+# Навіщо окремий скрипт: `pkill -KILL -t pts/3` не знає, чия це сесія. На
+# спільній машині легко вбити свого тіммейта (або власну робочу сесію), а
+# циклічний pkill — це вже бан за 3.3/3.5. Тут рішення приймається за
+# whitelist-ом, і за замовчуванням — dry-run.
+#
+# Whitelist (усе, що збігається, НЕ вбивається):
+#   * наш власний ssh-ключ у authorized_keys     -> не сесія, але показуємось
+#   * IP зі списку $KC/friends                  (по рядку, напр. 10.8.5.9)
+#   * локальні адреси 127.0.0.1 ::1
+#   * власний uid і uid, під яким ми зараз (root)
+#   * PID з $KC/protect                         (по рядку)
+set -u
+
+KC=${KC:-/root/.kc}
+FRIENDS="$KC/friends"
+PROTECT="$KC/protect"
+DRY=0
+CMD=""
+SUB=""
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --dry) DRY=1; shift ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    list|pts|pid) CMD=$1; shift ;;
+    *) SUB=$1; shift ;;
+  esac
+done
+CMD=${CMD:-list}
+
+red()  { printf '\033[31m%s\033[0m\n' "$*"; }
+green(){ printf '\033[32m%s\033[0m\n' "$*"; }
+dim()  { printf '\033[2m%s\033[0m\n' "$*"; }
+
+# ---------- whitelist ----------
+is_friend_ip() {
+  local ip=$1
+  case $ip in 127.0.0.1|::1|"") return 0 ;; esac
+  [ -r "$FRIENDS" ] || return 1
+  grep -qxF -- "$ip" "$FRIENDS" 2>/dev/null
+}
+
+is_protected_pid() {
+  local pid=$1
+  [ -r "$PROTECT" ] || return 1
+  grep -qxF -- "$pid" "$PROTECT" 2>/dev/null
+}
+
+# чия це сесія. Реальний формат `who -u`:
+#   kali  sshd pts/5  2026-11-10 21:05  old  330765 (192.168.157.1)
+#   kali  sshd        2026-11-13 18:15  ?    495451 (192.168.157.1)   <- ssh -T
+# IP завжди в дужках останнім полем; tty може бути відсутнім.
+session_ip() {
+  local tty=$1
+  who -u 2>/dev/null | awk -v t="$tty" '
+    t != "" && t != "-" && $3 == t { print $NF; exit }
+  ' | tr -d '()'
+}
+
+pid_of_tty() {
+  local tty=$1
+  who -u 2>/dev/null | awk -v t="$tty" '
+    t != "" && t != "-" && $3 == t && $(NF-1) ~ /^[0-9]+$/ { print $(NF-1); exit }
+  '
+}
+
+# IP за PID — коли tty немає (ssh -T, sshd@notty)
+ip_of_pid() {
+  local pid=$1
+  [ -n "$pid" ] && [ "$pid" != "-" ] || return 0
+  ss -tnp 2>/dev/null | grep -F "pid=$pid," | awk '{print $5}' | sed 's/:[0-9]*$//' | head -1
+}
+
+# ---------- list ----------
+if [ "$CMD" = list ]; then
+  echo "=== сесії (utmp) ==="
+  printf '%-10s %-10s %-8s %-7s %-8s %s\n' USER TTY FROM IDLE PID VERDICT
+  # `who -a` дає IP у дужках останнім полем навіть для notty-сесій, і додає
+  # поле стану (? = notty, + = з pty). Це надійніше за `who -u`.
+  who -a 2>/dev/null | grep -vE 'system boot|run-level|LOGIN' | while read -r line; do
+    u=$(printf '%s' "$line" | awk '{print $1}')
+    state=$(printf '%s' "$line" | awk '{print $2}')
+    t=$(printf '%s' "$line" | awk '$3 ~ /^(pts\/|tty|seat|console)/ {print $3}')
+    from=$(printf '%s' "$line" | grep -oE '\([^)]*\)$' | tr -d '()')
+    pid=$(printf '%s' "$line" | awk '{for(i=NF;i>0;i--) if ($i ~ /^[0-9]+$/ && $(i+1) ~ /^\(/) {print $i; exit}}')
+    # tty-поле могло зсунутись: беремо перше, що схоже на tty
+    [ -z "$t" ] && t=$(printf '%s' "$line" | grep -oE '(pts/[0-9]+|tty[0-9]+|seat[0-9]+|console)' | head -1)
+
+    case ${t:-} in
+      seat*|tty[0-9]*|console)
+        printf '%-10s %-10s %-16s %-8s %s\n' "$u" "${t:--}" "${from:--}" "${pid:--}" "(консоль)"; continue ;;
+    esac
+    case $u in
+      sshd|gdm|lightdm|sddm|"")
+        printf '%-10s %-10s %-16s %-8s %s\n' "$u" "${t:-(notty)}" "${from:--}" "${pid:--}" "(службова)"; continue ;;
+    esac
+    if is_friend_ip "$from"; then verdict=$(green "друг")
+    elif [ "$u" = "$(id -un)" ]; then verdict=$(green "свій")
+    else case $u in root) verdict=$(red "root — перевір!") ;; *) verdict=$(red "чужий") ;; esac
+    fi
+    note=""
+    [ "$state" = "?" ] && note=" (без pty)"
+    printf '%-10s %-10s %-16s %-8s %s%s\n' "$u" "${t:-(notty)}" "${from:--}" "${pid:--}" "$verdict" "$note"
+  done
+
+  echo
+  echo "=== власники authorized_keys (чужі = привід для чистки) ==="
+  for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
+    [ -r "$f" ] || continue
+    while IFS= read -r line; do
+      case $line in ''|\#*) continue ;; esac
+      kind=$(printf '%s' "$line" | awk '{print $1}')
+      comment=$(printf '%s' "$line" | awk '{print $NF}')
+      printf '  %-40s %-12s %s\n' "$f" "$kind" "${comment:0:60}"
+    done <"$f"
+  done
+
+  echo
+  echo "=== ssh без tty (у w не видно, але з'єднання є) ==="
+  ss -tnp 2>/dev/null | awk '/:22 / && /ESTAB/ {print "  "$0}' | head -10
+
+  echo
+  [ -r "$FRIENDS" ] && { echo "friends ($FRIENDS):"; sed 's/^/  /' "$FRIENDS"; } \
+                    || dim "  friends-файл відсутній: $FRIENDS"
+  exit 0
+fi
+
+# ---------- pts / pid ----------
+[ -n "$SUB" ] || { echo "kick: вкажи pts/3 або PID" >&2; exit 2; }
+
+if [ "$CMD" = pts ]; then
+  case $SUB in pts/*) tty=$SUB ;; *) tty="pts/$SUB" ;; esac
+  pid=$(pid_of_tty "$tty")
+  [ -n "$pid" ] || { echo "kick: $tty не в utmp — можливо, це ssh -T (немає tty)"; exit 1; }
+else
+  pid=$SUB
+  tty=$(ps -o tty= -p "$pid" 2>/dev/null | tr -d ' ')
+fi
+
+# спершу whitelist, потім права: інакше "чужий uid" перекриває перевірку друзів
+# і ми отримуємо безглузде "потрібен root" замість "це твій тімейт"
+me_uid=$(id -u)
+that_uid=$(ps -o uid= -p "$pid" 2>/dev/null | tr -d ' ')
+from=$(session_ip "$tty")
+verdict=""
+if is_protected_pid "$pid"; then verdict="protected (у $PROTECT)"; fi
+if [ -z "$verdict" ] && [ "$that_uid" = "$me_uid" ]; then verdict="свій uid ($me_uid)"; fi
+if [ -z "$verdict" ] && is_friend_ip "$from"; then verdict="друг ($from)"; fi
+
+if [ -n "$verdict" ]; then
+  green "НЕ вбиваю: $verdict — pid $pid tty ${tty:--} from ${from:--}"
+  exit 0
+fi
+
+# не наш PID і не друг -> без root не чіпаємо
+if [ "$me_uid" != 0 ] && [ "$that_uid" != "$me_uid" ]; then
+  echo "kick: pid $pid належить іншому користувачу, потрібен root" >&2
+  exit 1
+fi
+
+echo "ціль: pid=$pid tty=${tty:--} from=${from:--} user=$(ps -o user= -p "$pid" 2>/dev/null | tr -d ' ')"
+if [ "$DRY" = 1 ]; then
+  dim "dry-run: kill -HUP $pid (нічого не зроблено)"
+  exit 0
+fi
+
+# SIGHUP, не SIGKILL: закриває сесію штатно. Один раз. Не в циклі — 3.3/3.5.
+kill -HUP "$pid" 2>/dev/null
+sleep 0.5
+if kill -0 "$pid" 2>/dev/null; then
+  echo "не закрилась — SIGKILL (одноразово)"
+  kill -KILL "$pid" 2>/dev/null
+fi
+echo "готово. Перевір: who -u"

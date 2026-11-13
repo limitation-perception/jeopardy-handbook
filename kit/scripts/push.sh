@@ -80,8 +80,10 @@ if [ -n "$KEY" ]; then
   fi
 fi
 
+# -T everywhere: push runs non-interactive commands on the VM, and a tty would
+# put a utmp entry on the target for no reason.
 SSH() { # shellcheck disable=SC2086
-  ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new \
+  ssh -T -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new \
       ${KEY:+-i "$KEY"} $SSH_OPTS "$@"; }
 
 echo "== reachability: $HOST"

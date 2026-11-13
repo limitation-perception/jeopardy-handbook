@@ -35,7 +35,7 @@ install -m 0755 "$HERE/src/monitor/kothmon.sh"  "$DIST/kothmon.sh"
 # CRLF creeps in when a file is edited on Windows and then bash dies with
 # "$'\r': command not found". Strip it at install time as a second line of
 # defence (scripts/normalize.sh already ran at the top of this script).
-for f in push.sh kothscan.sh summarize.sh install-tools.sh verify-kit.sh normalize.sh remote-scan-test.sh; do
+for f in push.sh kothscan.sh summarize.sh install-tools.sh verify-kit.sh normalize.sh remote-scan-test.sh teamenv.sh kick.sh; do
   [ -f "$HERE/scripts/$f" ] || continue
   sed 's/\r$//' "$HERE/scripts/$f" >"$DIST/$f"
   chmod 0755 "$DIST/$f"

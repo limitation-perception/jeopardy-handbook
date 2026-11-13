@@ -82,6 +82,12 @@ p_who() {
   who -u 2>/dev/null | while read -r u t d tm idle pid rest; do
     printf '%-10s %-10s %-8s idle=%-5s pid=%-7s %s\n' "$u" "$t" "$d" "$idle" "$pid" "$rest"
   done
+  # sshd sessions without a pty never reach utmp, so `who` cannot list them.
+  # Show them separately: these are the ones a competitor's `w` will not see,
+  # and equally the ones OUR `-T` connections look like.
+  echo "--- ssh sessions with no tty (invisible to w/who)"
+  ss -tnp 2>/dev/null | awk '/:22 / && /ESTAB/ {print "  "$0}' | head -8
+  ps -eo pid,user,args 2>/dev/null | awk '/[s]shd: .*@notty/ {print "  "$0}' | head -8
   echo "--- last 5 logins"
   last -ai 2>/dev/null | head -5 | sed 's/^/  /'
 }

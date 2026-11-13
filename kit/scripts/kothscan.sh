@@ -52,6 +52,14 @@ while getopts "H:u:b:o:U:k:p:d:lnh" opt; do
   esac
 done
 
+# підставити ціль із VPN-конфігу, якщо не задана явно (правило 3.2)
+if [ -z "$HOST" ] && [ -z "$URL" ] && [ "$LIST" = 0 ]; then
+  TE="$HOME/ctf/kothkit/teamenv.sh"; [ -x "$TE" ] || TE="$(dirname "$0")/teamenv.sh"
+  if [ -x "$TE" ]; then
+    HOST=$("$TE" --target-only 2>/dev/null) && echo "kothscan: ціль узято з VPN-конфігу: $HOST" >&2
+  fi
+fi
+
 [ -n "$HOST" ] || [ -n "$URL" ] || [ "$LIST" = 1 ] || { usage; exit 2; }
 [ -n "$URL" ] || URL="http://$HOST/"
 URL=${URL%/}          # no trailing slash: every call site appends /path
@@ -91,8 +99,13 @@ ssh_run() { # ssh_run <name> <timeout> <remote command string>
     printf '  (dry) ssh %s@%s %s > %s\n' "$SSH_USER" "$HOST" "$*" "$out" | tee -a "$LOG"
     return 0
   fi
-  timeout "$((tmo * TIMEOUT_MUL))" ssh -p "$SSH_PORT" \
+  # -T: no pty. Without it ssh allocates a tty on the target, writes a utmp
+  # record, and our scan session shows up in `w` / `who` / `last` for the
+  # other two teams to read. A non-interactive command needs no tty.
+  # ServerAliveInterval keeps a dead link from hanging the whole bundle.
+  timeout "$((tmo * TIMEOUT_MUL))" ssh -T -p "$SSH_PORT" \
       ${SSH_KEY:+-i "$SSH_KEY"} -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+      -o ServerAliveInterval=15 -o ServerAliveCountMax=2 \
       "$SSH_USER@$HOST" "$@" >"$out" 2>&1
   local rc=$?
   say "   rc=$rc -> $out"
