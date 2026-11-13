@@ -2,10 +2,13 @@
 # kothscan.sh — one-shot vuln sweep of OUR target box, adapted from
 # tottfiy/course-work (FastAPI scanner) into a CLI that fits a 1-hour stage.
 #
-#   ./kothscan.sh -H 10.0.80.10 -u http://10.0.80.10/ -b web
-#   ./kothscan.sh -H 10.0.80.10 -b host -U root -k ~/.ssh/kali_ctf   # via ssh
-#   ./kothscan.sh -l                      # what is installed on this Kali
-#   ./kothscan.sh -H ... -b web -n        # dry run: print commands only
+#   ./kothscan.sh -b web                  # ціль береться з teamenv.sh (правило 3.2)
+#   ./kothscan.sh -H 10.0.<G>0.10 -b web  # або явно
+#   ./kothscan.sh -b host -U root         # локальні перевірки через ssh
+#   ./kothscan.sh -l                      # що встановлено на цій Kali
+#   ./kothscan.sh -b web -n               # dry run: тільки друк команд
+#
+# Після прогону: ./summarize.sh ./runs/latest
 #
 # Bundles (pick one):
 #   web    whatweb, nikto, nuclei(cve/exposure/misconfig/default-login), dalfox,
@@ -180,13 +183,25 @@ web_bundle() {
     # First run of nuclei downloads templates and can hang for minutes. On a
     # stage that is fatal, so: use what is on disk, never auto-update, and say
     # so loudly when there are no templates at all.
-    if ! ls "$HOME"/nuclei-templates /root/nuclei-templates >/dev/null 2>&1; then
+    # nuclei puts templates in several places depending on how it was run:
+    #   ~/nuclei-templates            (manual -update-templates as root)
+    #   ~/.local/nuclei-templates     (default since v3)
+    #   /root/nuclei-templates        (root)
+    # Checking only the first one skipped a machine that HAD 14k templates.
+    ntpl=""
+    for d in "$HOME/.local/nuclei-templates" "$HOME/nuclei-templates" \
+             /root/.local/nuclei-templates /root/nuclei-templates \
+             /usr/share/nuclei-templates; do
+      [ -d "$d" ] && { ntpl=$d; break; }
+    done
+    if [ -z "$ntpl" ]; then
       say "-- nuclei: шаблонів немає на диску, пропускаю (на етапі не качати!)"
       say "   підготуй заздалегідь: nuclei -update-templates"
     else
+    say "   nuclei templates: $ntpl"
     # severity + tags chosen to avoid the dos template family entirely
-    run nuclei 1200 nuclei -u "$URL" -severity critical,high,medium \
-        -duc \
+    run nuclei 180 nuclei -u "$URL" -severity critical,high,medium \
+        -duc -silent -stats -no-color \
         -tags cve,exposure,misconfig,default-login,tech -exclude-tags dos,fuzz \
         -timeout 8 -retries 1 -rate-limit 60 -jsonl
     fi

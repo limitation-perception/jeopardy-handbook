@@ -79,6 +79,17 @@ else
   $SUDO apt-get install -y -qq trivy 2>&1 | tail -3
 fi
 
+echo "== nuclei templates"
+# без шаблонів kothscan пропускає nuclei; на етапі качати їх нема коли
+if command -v nuclei >/dev/null 2>&1; then
+  if ls "$HOME/.local/nuclei-templates" "$HOME/nuclei-templates" >/dev/null 2>&1; then
+    echo "   шаблони вже є: $(find "$HOME/.local/nuclei-templates" "$HOME/nuclei-templates" -name '*.yaml' 2>/dev/null | wc -l) файлів"
+  else
+    echo "   качаю шаблони (один раз, ~90 MB)..."
+    nuclei -update-templates -silent 2>&1 | tail -2
+  fi
+fi
+
 echo "== verify"
 for t in testssl.sh dalfox semgrep bandit trivy trufflehog lynis rkhunter chkrootkit; do
   printf '%-12s %s\n' "$t" "$(command -v "$t" || echo '-')"
