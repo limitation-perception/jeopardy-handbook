@@ -67,15 +67,25 @@ fi
 OUR_IP=""
 IFACE=""
 SRC=""
+ALL_IFACES=""
 
 # ---------- 2. адреса з інтерфейсу (найнадійніше) ----------
 # Інтерфейс визначаємо за назвою: wg* для WireGuard, tun*/tap* для OpenVPN.
 find_iface_ip() {
-  local pattern=$1 ip
+  local pattern=$1 ip i
   for i in $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1); do
-    case $i in $pattern) ;; *) continue ;; esac
+    # pattern "any" = не фільтрувати за іменем: WireGuard-інтерфейс називається
+    # як конфіг (bestctf26), а не wg0, тому ім'я нічого не гарантує.
+    [ "$pattern" = any ] || case $i in $pattern) ;; *) continue ;; esac
     ip=$(ip -4 -o addr show dev "$i" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)
     [ -n "$ip" ] || continue
+    # Only accept an address that fits the CTF scheme 10.8.<G>.x. On a machine
+    # with several tunnels (HTB tun0, a second tun9, our wireguard) the first
+    # tun* is usually the WRONG one, and the wrong IP gives the wrong target.
+    case $ip in
+      10.8.*) ;;
+      *) ALL_IFACES="${ALL_IFACES}${i}=${ip} " ; continue ;;
+    esac
     IFACE=$i; OUR_IP=$ip; return 0
   done
   return 1
@@ -85,14 +95,14 @@ find_iface_ip() {
 if [ -n "$WG" ] && [ -f "$WG" ]; then
   conf_ip=$(sed -n 's/^[[:space:]]*Address[[:space:]]*=[[:space:]]*\([0-9.]*\).*/\1/p' "$WG" | head -1)
   # живий інтерфейс має приоритет: конфіг міг бути інший
-  find_iface_ip 'wg*' && SRC="live:$IFACE" || {
+  find_iface_ip any && SRC="live:$IFACE" || {
     [ -n "$conf_ip" ] && { OUR_IP=$conf_ip; SRC="conf:$WG"; }
   }
 fi
 
 # ---------- 4. OpenVPN: адреса тільки після підключення ----------
 if [ -z "$OUR_IP" ] && [ -n "$OVPN" ] && [ -f "$OVPN" ]; then
-  find_iface_ip 'tun*|tap*' && SRC="live:$IFACE"
+  find_iface_ip any && SRC="live:$IFACE"
   # якщо сервер видає статично через ifconfig-push, він може бути в конфізі
   if [ -z "$OUR_IP" ]; then
     v=$(grep -oE '^ifconfig[[:space:]]+[0-9.]+' "$OVPN" 2>/dev/null | awk '{print $2}' | head -1)
@@ -101,7 +111,7 @@ if [ -z "$OUR_IP" ] && [ -n "$OVPN" ] && [ -f "$OVPN" ]; then
 fi
 
 # ---------- 5. остання спроба: будь-який tun/wg ----------
-[ -z "$OUR_IP" ] && { find_iface_ip 'wg*|tun*|tap*' && SRC="live:$IFACE"; }
+[ -z "$OUR_IP" ] && { find_iface_ip any && SRC="live:$IFACE"; }
 
 if [ -z "$OUR_IP" ]; then
   echo "teamenv: не знайшов VPN-адресу." >&2
@@ -132,6 +142,11 @@ esac
 
 [ -n "$TARGET_OVERRIDE" ] && { TARGET=$TARGET_OVERRIDE; SRC="$SRC (target overridden)"; }
 
+# Якщо на машині кілька тунелів — сказати явно, які проігноровано.
+if [ -n "${ALL_IFACES:-}" ]; then
+  say "skipped  = $ALL_IFACES(не 10.8.x — чужі VPN)"
+fi
+
 say "our_ip   = $OUR_IP"
 say "iface    = ${IFACE:-?}"
 say "source   = $SRC"
@@ -154,6 +169,24 @@ if [ -n "$WRITE" ]; then
     echo "TEAM='${TEAM:-mohyla}'"
   } >"$WRITE"
   say "written  = $WRITE"
+fi
+
+# ---------------------------------------------------------------------------
+# Preflight: чи справді ціль іде через НАШ тунель? На машині можуть бути інші
+# VPN (HTB тощо) з маршрутами на 10.10.x і подібні — мовчазна помилка тут
+# означає стріляти в чужу мережу.
+# ---------------------------------------------------------------------------
+if [ -n "$TARGET" ] && command -v ip >/dev/null 2>&1; then
+  route=$(ip route get "$TARGET" 2>/dev/null | head -1)
+  dev=$(printf '%s' "$route" | awk '{for(i=1;i<NF;i++) if ($i=="dev") print $(i+1)}')
+  src=$(printf '%s' "$route" | awk '{for(i=1;i<NF;i++) if ($i=="src") print $(i+1)}')
+  if [ -n "$dev" ] && [ -n "$IFACE" ] && [ "$dev" != "$IFACE" ]; then
+    echo "teamenv: УВАГА — $TARGET іде через $dev (src $src), а наш тунель $IFACE." >&2
+    echo "         Це може бути інший VPN. Перевір маршрути: ip route get $TARGET" >&2
+    say "route    = via $dev src $src  (НЕ через $IFACE!)"
+  elif [ -n "$dev" ]; then
+    say "route    = via $dev src ${src:-?}  ok"
+  fi
 fi
 
 # машинний режим: $(teamenv.sh --target-only) у підстановці команд
