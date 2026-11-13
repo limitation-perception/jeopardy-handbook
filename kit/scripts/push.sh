@@ -12,6 +12,15 @@
 #                       mode > 600 (the Windows mount is 0777, so the key is
 #                       copied to a private temp file first)
 # This script detects which one it has and prepares paths for it.
+usage() {
+  cat <<'USAGE'
+push.sh — доставити dist/ на Kali
+  --dest user@host   адреса (типово kali)
+  -i, --key FILE     ssh-ключ
+  -o, --opt "..."    додаткові опції ssh
+USAGE
+}
+
 set -eu
 
 HOST=${KHOST:-kali}
@@ -24,7 +33,7 @@ while [ $# -gt 0 ]; do
     --dest) HOST=$2; shift 2 ;;
     -i|--key) KEY=$2; shift 2 ;;
     -o|--opt) SSH_OPTS="$SSH_OPTS $2"; shift 2 ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) echo "push: unknown arg $1" >&2; exit 2 ;;
   esac
 done

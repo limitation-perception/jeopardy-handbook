@@ -12,6 +12,20 @@
 # інтерфейсу, а не з припущення, бо OpenVPN видає адресу динамічно.
 #
 # Нічого не змінює на цілі й не робить запитів у мережу.
+# Запускається ТІЛЬКИ на своїй Kali: читає наш VPN-інтерфейс.
+usage() {
+  cat <<'USAGE'
+teamenv.sh — своя VPN-адреса і ціль (10.8.<G>.x -> 10.0.<G>0.10)
+  --wg FILE      WireGuard-конфіг
+  --ovpn FILE    OpenVPN-конфіг
+  --write FILE   зберегти для інших скриптів
+  --target IP    задати ціль вручну
+  --ip-only      лише своя адреса
+  --target-only  лише ціль
+Запускати ТІЛЬКИ на своїй Kali.
+USAGE
+}
+
 set -u
 
 WG=""
@@ -31,7 +45,7 @@ while [ $# -gt 0 ]; do
     -q|--quiet) QUIET=1; shift ;;
     --target-only) QUIET=1; TARGET_ONLY=1; shift ;;
     --ip-only) QUIET=1; IP_ONLY=1; shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) echo "teamenv: unknown arg $1" >&2; exit 2 ;;
   esac
 done

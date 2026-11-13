@@ -28,7 +28,9 @@ scripts/
   summarize.sh         стиснути прогін у 60 рядків тріажу
   install-tools.sh     добрати тулзи на Kali
   push.sh              доставка kit'а на Kali по ssh
+  teamenv.sh           своя VPN-адреса і ціль (10.8.<G>.x -> 10.0.<G>0.10)
   normalize.sh         прибрати CRLF (інакше bash падає на $'\r')
+  verify-kit.sh        повна перевірка kit'а одним прогоном
 build.sh               зібрати все у dist/ (+ --check прогнати тести)
 scripts/verify-kit.sh  один прогін: LF-перевірка + build + тести в контейнері
 ```
@@ -49,6 +51,9 @@ ssh kali 'cd ~/ctf/kothkit && ./kothscan.sh -H 10.0.<G>0.10 -b web && ./summariz
 # 4. на цілі, коли є root
 cd /root/.kc && bash deploy.sh          # тег за замовчуванням: mohyla
 /root/.kc/kothmon.sh -t mohyla
+
+# без жодного файлу на цілі (скрипт їде по stdin):
+# ssh -T root@TARGET 'bash -s -- -l 1 -o -' < kothmon.sh
 ```
 
 ## Ключові рішення і чому саме так
@@ -60,6 +65,8 @@ cd /root/.kc && bash deploy.sh          # тег за замовчуванням
 | `kgremove` статичний | якщо preload уже стоїть, то `rm`, `cat`, `sed` — усі захукані й не приберуть його |
 | `procscan` читає `/proc` сирими `getdents64` | захукані `ps`, `ls`, `top` брешуть однаково, тому їх взаємна перевірка нічого не дає |
 | `chattr +i` без `chmod 000` | immutable — штатна механіка KotH; нечитабельний файл ламає нарахування всім |
+| **скрипта для кіку немає** | правило 3.5 забороняє цикли вбивства процесів; кік прибирає сесію, а не доступ. Замість нього — прибрати чужий ключ/пароль/cron |
+| **скрипти їдуть по stdin** | `ssh -T host 'bash -s' < script.sh`: на цілі не лишається файлу, а root цілі не читає наш інструментарій |
 | жодного `while true; pkill` | правило 3.3/3.5: DoS і ризик убити скоринг |
 | `deploy.sh` пише в `/root/.kc`, `/etc/ld.so.preload`, `/etc/cron.d/.kc` | мінімальний слід, легко прибрати однією командою |
 

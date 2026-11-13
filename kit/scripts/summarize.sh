@@ -3,6 +3,9 @@
 #
 #   ./summarize.sh ./runs/20261114-101500
 #
+# Запускається ЛИШЕ на Kali, читає runs/ після kothscan.sh.
+# На ціль не вивантажується — там немає нічого, що він сумаризує.
+#
 # Deliberately dumb and dependency-free: greps each tool's output for the
 # lines that actually decide what to attack next, in a fixed priority order.
 # No parsing of every scanner's JSON — at stage speed the top hits matter.

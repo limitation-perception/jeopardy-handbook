@@ -640,33 +640,25 @@ mon:{tier:4,cat:'hold',kick:'етап 4',title:'Моніторинг',tag:'да�
  ],
  next:['kick']},
 
-kick:{tier:4,cat:'hold',kick:'етап 4',title:'Вибити суперника',tag:'у межах правил',
- sub:'спершу точку входу, потім сесію',
- desc:'Справжнє вибивання — прибрати його точку входу. Одноразовий кік сесії — сіра зона (3.3, «з мірою»). Циклічний pkill — бан.',
+kick:{tier:4,cat:'hold',kick:'етап 4',title:'Ми нікого не кікаємо',tag:'рішення команди',
+ sub:'прибираємо доступ, не сесію',
+ desc:'Скрипта для кіку немає. Правило 3.5 прямо забороняє цикли вбивства процесів конкурентів, а один кік прибирає сесію, не доступ — через хвилину він зайде знову.',
  groups:[
-  {h:'Хто це — і хто з них свій',ok:1,items:[
-   {c:'/root/.kc/kick.sh list',n:'свої / друзі / чужі / notty-сесії (без pty)'},
-   {c:'/root/.kc/kick.sh --dry pts 3',n:'перевірити, кого саме вб’є'},
-   {c:'/root/.kc/kick.sh pts 3',n:'вбити чужу; друзів і свій uid не чіпає'},
-   {c:'who -u; ss -tnp state established',n:'сирий вигляд'},
-  ]},
-  {h:'Прибрати вхід (головне)',ok:1,items:[
-   {c:'sed -i "/<його-ключ>/d" /root/.ssh/authorized_keys',n:'чужий ключ'},
-   {c:'crontab -l -u www-data | grep -v "curl\\|wget\\|/tmp/" | crontab -u www-data -',n:'чужий beacon у cron'},
-   {c:'find / -xdev -perm -4000 -newer /root/.kc/tag -type f -exec chmod u-s {} \\;',n:'свіжий SUID = чужий бекдор'},
-  ]},
-  {h:'І лише потім — сесія',items:[
-   {c:'pkill -KILL -t pts/3',n:'одноразово, після закриття дірки'},
-  ]},
-  {h:'Бан (3.3/3.5)',bad:1,items:[
-   {c:'while true; do kick.sh pts 3; done',n:'цикл кіків = DoS; cron з kick.sh теж'},
-   {c:'while true; do pkill -f ...; done',n:'DoS, моніторинг це бачить'},
-   {c:'cat /dev/urandom > /dev/pts/3',n:'псує термінал, нічого не дає'},
-  ]},
-  {h:'Замість циклу — прибрати корінь',ok:1,items:[
-   {c:'sed -i "/<його-ключ>/d" /root/.ssh/authorized_keys',n:'один раз, і заходити йому нічим'},
+  {h:'Прибрати корінь доступу (один раз)',ok:1,items:[
+   {c:'sed -i "/<його-коментар>/d" /root/.ssh/authorized_keys',n:'його ключ'},
    {c:'passwd root',n:'його пароль більше не діє'},
-   {c:'crontab -l | grep -v "<маркер>" | crontab -',n:'прибрати його beacon'},
+   {c:'crontab -l | grep -v "<його-маркер>" | crontab -',n:'його beacon'},
+   {c:'find / -xdev -perm -4000 -newer /root/.kc/tag -type f -exec chmod u-s {} \\;',n:'його SUID-копія'},
+  ]},
+  {h:'Хто на машині — read-only, дозволено',items:[
+   {c:'who -a',n:'включно з notty (ssh -T), яких не видно у звичайному who'},
+   {c:'journalctl -u ssh --no-pager | grep -E "Accepted|session opened" | tail',n:'хто заходив і коли'},
+   {c:'/root/.kc/kothmon.sh -l 1 -o -',n:'секції who / auth / proc'},
+  ]},
+  {h:'Чому без кіку',bad:1,items:[
+   {c:'while true; do pkill -f ...; done',n:'бан 3.5: цикли вбивства процесів конкурентів'},
+   {c:'kill -9 <pid чужого шела>',n:'прибирає сесію, не доступ; і легко зачепити свого'},
+   {c:'rm -rf /tmp/*',n:'сіра зона: там може бути наша ж робота'},
   ]},
  ],
  next:['patch']},

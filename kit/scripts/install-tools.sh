@@ -8,6 +8,15 @@
 # Already present on this VM (checked 2026-11-13): nmap, masscan, nikto, nuclei,
 # ffuf, whatweb, gobuster, wpscan, docker, pip3, go. Missing: testssl.sh, dalfox,
 # semgrep, bandit, trivy, trufflehog, lynis, rkhunter, chkrootkit, linpeas.
+usage() {
+  cat <<'USAGE'
+install-tools.sh — добрати сканери на Kali
+  --list        що бракує
+  --no-docker   без docker для trivy
+Потрібен sudo.
+USAGE
+}
+
 set -u
 LIST=0
 DOCKER=1
@@ -15,7 +24,7 @@ for a in "$@"; do
   case $a in
     --list) LIST=1 ;;
     --no-docker) DOCKER=0 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
   esac
 done
 

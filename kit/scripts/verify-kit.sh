@@ -13,6 +13,15 @@ cd "$(dirname "$0")/.."
 echo "== line endings"
 ./scripts/normalize.sh --check
 
+echo "== -h працює і з файлу, і з пайпа (скрипт приходить по stdin)"
+bad=0
+for f in src/persist/deploy.sh src/monitor/kothmon.sh scripts/kothscan.sh \
+         scripts/teamenv.sh scripts/push.sh scripts/install-tools.sh; do
+  bash "$f" -h >/dev/null 2>&1 || { echo "  -h from file FAILED: $f"; bad=1; }
+  cat "$f" | bash -s -- -h >/dev/null 2>&1 || { echo "  -h via pipe FAILED: $f"; bad=1; }
+done
+[ "$bad" = 0 ] && echo "  all -h OK" || exit 1
+
 echo "== build (host)"
 ./build.sh | tail -2
 

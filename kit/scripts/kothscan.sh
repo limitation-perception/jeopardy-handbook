@@ -15,9 +15,28 @@
 #   code   semgrep, bandit, trivy fs, trufflehog against an app tree (path needed)
 #   all    web + host (host part only when -U is given)
 #
+# Нічого не копіюється на ціль: усі локальні перевірки їдуть одним ssh-пайпом
+# (`bash -s`), linpeas ллється по stdin. На цілі не лишається файлів.
+#
 # Rule guard: no DoS. nuclei runs with -exclude-tags dos, masscan is capped at
 # --rate 2000, every tool has a timeout, and nothing here touches the platform
 # or neighbouring subnets. Output goes to ./runs/<timestamp>/.
+usage() {
+  cat <<'USAGE'
+kothscan.sh — один прогін сканерів по СВОЇЙ цілі
+  -H HOST        ціль (або з VPN-конфігу через teamenv.sh)
+  -u URL         базовий URL
+  -b BUNDLE      web | host | code | all
+  -U USER        ssh-користувач для host-бандла
+  -k KEY -p PORT ssh-ключ і порт
+  -d DIR         тека з кодом для бандла code
+  -o DIR         куди писати (типово ./runs/<ts>)
+  -n             dry-run: тільки друк команд
+  -l             що встановлено на цій Kali
+Нічого не копіюється на ціль: усе їде по ssh-пайпу.
+USAGE
+}
+
 set -u
 
 HOST=""
@@ -32,8 +51,6 @@ DRY=0
 LIST=0
 ONLY=""
 TIMEOUT_MUL=1
-
-usage() { sed -n '2,26p' "$0"; }
 
 while getopts "H:u:b:o:U:k:p:d:lnh" opt; do
   case $opt in
@@ -169,17 +186,20 @@ host_bundle() {
     say "-- host bundle needs -U <user>; skipping local checks"
     return 0
   fi
-  # stage the checks on the target into /tmp (not /root: that is the scored dir)
-  ssh_run put-tools 120 "mkdir -p /tmp/.ks && echo ok"
+  # Нічого не «стейджимо»: кожна перевірка їде по власному ssh-пайпу
+  # (`bash -s`), тож на цілі не лишається ні скриптів, ні каталогів.
+  # linpeas, якщо його треба, ллється в пам'ять через stdin (bash -s).
+  # linpeas без файлу на диску цілі: локальний скрипт їде по stdin
   if [ "$DRY" = 0 ]; then
-    for f in /usr/share/linpeas/linpeas.sh ./tools/linpeas.sh ./linpeas.sh; do
+    for f in /usr/share/linpeas/linpeas.sh ./linpeas.sh; do
       [ -r "$f" ] || continue
-      say "== staging linpeas from $f"
-      scp -q -P "$SSH_PORT" ${SSH_KEY:+-i "$SSH_KEY"} -o BatchMode=yes \
-          "$f" "$SSH_USER@$HOST:/tmp/.ks/linpeas.sh" && break
+      say "== linpeas через stdin (без файлу на цілі)"
+      timeout 1200 ssh -T -p "$SSH_PORT" ${SSH_KEY:+-i "$SSH_KEY"} \
+        -o BatchMode=yes "$SSH_USER@$HOST" 'bash -s -- -a' \
+        <"$f" >"$OUTDIR/linpeas.txt" 2>&1
+      break
     done
   fi
-  ssh_run linpeas 1200 'chmod +x /tmp/.ks/linpeas.sh 2>/dev/null; /tmp/.ks/linpeas.sh -a 2>/dev/null'
   ssh_run enum-core 300 'id; uname -a; cat /etc/os-release | head -3; sudo -n -l 2>&1; getcap -r / 2>/dev/null | head -40'
   ssh_run suid 300 'find / -xdev -perm -4000 -type f 2>/dev/null'
   ssh_run cron-writable 300 'ls -la /etc/cron.* /var/spool/cron 2>/dev/null; find /etc/cron* -writable 2>/dev/null'
@@ -188,7 +208,7 @@ host_bundle() {
   ssh_run creds-hunt 600 'grep -rIl --include=*.php --include=*.env --include=*.yml --include=*.conf -E "password|passwd|DB_PASS" /var/www /opt /srv 2>/dev/null | head -20'
   # LinEnum is quieter than linpeas and survives when linpeas' colour codes
   # annoy a parser; run both when present.
-  ssh_run linenum 900 'for p in /opt/LinEnum.sh /tmp/.ks/LinEnum.sh /usr/share/linenum/LinEnum.sh; do [ -r "$p" ] && bash "$p" 2>/dev/null; done'
+  ssh_run linenum 900 'command -v LinEnum >/dev/null && LinEnum -s 2>/dev/null || echo "LinEnum not on target (залий по stdin, як linpeas)"'
   if have lynis; then ssh_run lynis 1800 'lynis audit system --pentest --quiet 2>/dev/null | tail -80'; fi
   ssh_run rootkit 600 'rkhunter --check --sk 2>/dev/null | tail -40; chkrootkit 2>/dev/null | grep -i infected'
 }

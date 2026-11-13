@@ -5,6 +5,13 @@
 #   ./kothmon.sh -l 1            # append one snapshot to the log, exit (for cron)
 #   ./kothmon.sh -w 2 -o /root/.kmon.log
 #
+#   # ЗВІДКИ ЗАВГОДНО (нічого не копіюється на ціль):
+#   ssh -T root@TARGET 'bash -s -- -l 1' < kothmon.sh
+#   ssh -T root@TARGET 'bash -s' < kothmon.sh          # живий дашборд
+#
+# Працює і з пайпа: якщо $0 = bash, скрипт не шукає сусідні файли й не пише
+# нічого, крім -o (за замовчуванням /root/.kmon.log, можна /dev/stdout).
+#
 # Shows: king.txt (content/flags/mount), who is logged in and from where,
 # established TCP, listening ports, shells/rootkit-ish processes, hidden PIDs
 # (present in /proc but absent from ps), ld.so.preload, recent auth failures,
@@ -15,12 +22,23 @@
 #  * never kills anything; it prints the exact kill command with the pts owner
 #    so a human decides (rule 3.3: no automatic mass kick loops).
 #  * every section is bounded; a slow section cannot stall the dashboard.
+usage() {
+  cat <<'USAGE'
+kothmon.sh — дашборд гори
+  -l N      один знімок і вихід
+  -w N      інтервал, с
+  -o FILE   куди писати ( - = stdout )
+  -t TAG    наш тег (типово mohyla)
+  ssh -T root@TARGET 'bash -s -- -l 1 -o -' < kothmon.sh
+USAGE
+}
+
 set -u
 
 REFRESH=3
 ONESHOT=0
 OUT="${KMON_LOG:-/root/.kmon.log}"
-KING=/root/king.txt
+KING=${KMON_KING:-/root/king.txt}
 OURS="${KMON_TAG:-}"
 SECTIONS="king who net proc hidden tamper auth mounts loot flags"
 
@@ -30,7 +48,7 @@ while getopts "l:w:o:t:h" opt; do
     w) REFRESH=$OPTARG ;;
     o) OUT=$OPTARG ;;
     t) OURS=$OPTARG ;;
-    h) sed -n '2,20p' "$0"; exit 0 ;;
+    h) usage; exit 0 ;;
     *) exit 2 ;;
   esac
 done
@@ -279,9 +297,15 @@ snapshot() {
   done
 }
 
+# emit <text-file-or-dash>: "-" and /dev/* go to stdout, never through >>,
+# because `>> /dev/stdout` fails with EACCES when stdout is a pipe.
+emit() {
+  case $1 in -|/dev/stdout|/dev/fd/1) cat ;; *) cat >>"$1" ;; esac
+}
+
 if [ "$ONESHOT" = 1 ]; then
-  snapshot >>"$OUT" 2>&1
-  chmod 600 "$OUT" 2>/dev/null
+  snapshot 2>&1 | emit "$OUT"
+  case $OUT in -|/dev/*) ;; *) chmod 600 "$OUT" 2>/dev/null ;; esac
   exit 0
 fi
 
@@ -293,7 +317,7 @@ while :; do
   echo
   echo "${c_b}kothmon${c_0} refresh ${REFRESH}s · ctrl-c to stop · log: $OUT"
   # keep a rolling copy for later review; never rewrite the whole file
-  snapshot >>"$OUT" 2>&1
+  snapshot 2>&1 | emit "$OUT"
   [ "$(stat -c %s "$OUT" 2>/dev/null || echo 0)" -gt 2000000 ] && tail -n 2000 "$OUT" >"$OUT.tmp" && mv "$OUT.tmp" "$OUT"
   sleep "$REFRESH"
 done
