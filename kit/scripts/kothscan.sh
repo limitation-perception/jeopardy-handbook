@@ -246,7 +246,15 @@ host_bundle() {
   ssh_run creds-hunt 600 'grep -rIl --include=*.php --include=*.env --include=*.yml --include=*.conf -E "password|passwd|DB_PASS" /var/www /opt /srv 2>/dev/null | head -20'
   # LinEnum is quieter than linpeas and survives when linpeas' colour codes
   # annoy a parser; run both when present.
-  ssh_run linenum 900 'command -v LinEnum >/dev/null && LinEnum -s 2>/dev/null || echo "LinEnum not on target (залий по stdin, як linpeas)"'
+  # LinEnum їде по stdin так само, як linpeas: на цілі нічого не лишається.
+  for f in /usr/share/linenum/LinEnum.sh ./LinEnum.sh; do
+    [ -r "$f" ] || continue
+    say "== LinEnum через stdin (без файлу на цілі)"
+    timeout 900 ssh -T -p "$SSH_PORT" ${SSH_KEY:+-i "$SSH_KEY"} \
+      -o BatchMode=yes "$SSH_USER@$HOST" 'bash -s' \
+      <"$f" >"$OUTDIR/linenum.txt" 2>&1
+    break
+  done
   if have lynis; then ssh_run lynis 1800 'lynis audit system --pentest --quiet 2>/dev/null | tail -80'; fi
   ssh_run rootkit 600 'rkhunter --check --sk 2>/dev/null | tail -40; chkrootkit 2>/dev/null | grep -i infected'
 }

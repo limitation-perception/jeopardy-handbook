@@ -15,6 +15,17 @@ CHECK=0
 # A CRLF line anywhere below breaks bash parsing before it can self-heal.
 "$HERE/scripts/normalize.sh" >/dev/null 2>&1 || true
 
+# dist/ може належати root (після sudo-прогону тестів) — тоді build падає з
+# "Permission denied". Забираємо собі, якщо можемо і якщо це не read-only.
+if [ -d "$DIST" ] && [ ! -w "$DIST" ]; then
+  if [ "$(id -u)" = 0 ]; then
+    chown -R "$(stat -c %u:%g "$HERE")" "$DIST" 2>/dev/null || true
+  else
+    echo "build: $DIST не writable (належить root?)." >&2
+    echo "       запусти: sudo rm -rf $DIST   або   sudo chown -R \$USER $DIST" >&2
+    exit 1
+  fi
+fi
 mkdir -p "$DIST"
 
 CC=${CC:-gcc}

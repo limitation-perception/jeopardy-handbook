@@ -61,6 +61,14 @@ else
   echo "== go missing, skipping dalfox and trufflehog binaries"
 fi
 
+echo "== LinEnum (немає в apt Kali — тягнемо з upstream)"
+$SUDO mkdir -p /usr/share/linenum
+$SUDO curl -sL -o /usr/share/linenum/LinEnum.sh \
+  https://raw.githubusercontent.com/rebootuser/LinEnum/master/LinEnum.sh 2>/dev/null
+$SUDO chmod 755 /usr/share/linenum/LinEnum.sh
+[ -s /usr/share/linenum/LinEnum.sh ] && echo "   ok: $(wc -c </usr/share/linenum/LinEnum.sh) bytes" \
+  || echo "   FAIL: не завантажився"
+
 echo "== linpeas"
 $SUDO mkdir -p /usr/share/linpeas
 $SUDO curl -sL -o /usr/share/linpeas/linpeas.sh \

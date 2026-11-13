@@ -82,12 +82,13 @@ ls ~/.local/nuclei-templates | head
 | `trufflehog` | `/usr/local/bin/` |
 | `lynis` `rkhunter` `chkrootkit` `clamscan` | `/usr/sbin/`, `/usr/bin/` |
 | `linpeas` | `/usr/share/linpeas/linpeas.sh` |
+| `LinEnum` | `/usr/share/linenum/LinEnum.sh` (в apt Kali НЕМАЄ, тягнеться з upstream) |
 | `nuclei` шаблони | `~/.local/nuclei-templates` — **14 225 yaml** |
 
 | Немає | Чому | Наслідок |
 |---|---|---|
 | `testssl.sh` | потрібні `etc/` cipher-maps, які з цієї мережі не дістати | `kothscan` перевіряє працездатність і **пропускає** крок із повідомленням; TLS-аудит на KotH цінності не має |
-| `LinEnum` | не встановлений | `host`-бандл друкує підказку залити по stdin |
+| — | усі встановлені | — |
 
 `PATH` для `dalfox`/`semgrep`/`bandit` додано в `~/.zshrc` і `~/.bashrc`.
 
