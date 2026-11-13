@@ -187,13 +187,13 @@ p_tamper() {
   done
   [ $found = 0 ] && echo "  none"
   echo "--- recently modified binaries (last hour, /usr/bin /usr/sbin /bin)"
-  find /usr/bin /usr/sbin /bin -maxdepth 1 -type f -mmin -60 2>/dev/null | head -10 | sed 's/^/  /'
+  timeout 5 find /usr/bin /usr/sbin /bin -maxdepth 1 -type f -mmin -60 2>/dev/null | head -10 | sed 's/^/  /'
   echo "--- unix sockets owned by other users (tmux/screen hijack = instant root, THM Lion)"
   # tmux -S <path> puts the socket wherever you say, so a name glob misses it.
   # Find sockets by type and judge by owner: any socket we can connect to that
   # belongs to root or another user is a potential session to attach to.
   local socks
-  socks=$(find /tmp /var/tmp /dev/shm /var/run /run -maxdepth 3 -type s 2>/dev/null |
+  socks=$(timeout 5 find /tmp /var/tmp /dev/shm /var/run /run -maxdepth 3 -type s 2>/dev/null |
           grep -vE '/(systemd|dbus|docker|containerd|snapd|mysql|postgres|\.X11)' | head -12)
   if [ -n "$socks" ]; then
     for sock in $socks; do
@@ -211,14 +211,19 @@ p_tamper() {
 }
 
 p_flags() {
-  # KotH flags are not only in /root; a missed flag is free points lost
-  echo "--- flag-like files (read-only check, nothing is modified)"
-  find / -xdev \( -name 'flag*.txt' -o -name 'flag' -o -name 'user.txt' \) 2>/dev/null |
-    grep -vE '^/(proc|sys)' | head -20 | sed 's/^/  /'
-  # game dirs: THM Fortune hid flags in /usr/games, /usr/local/games, /geama
+  # KotH flags are not only in /root. But `find /` and a recursive grep over
+  # /home can take minutes on a real box (our own kit lives there), and the
+  # dashboard must never stall. Every probe below is time-bounded.
+  echo "--- flag-like files"
+  timeout 8 find / -xdev -maxdepth 4 \( -name 'flag*.txt' -o -name 'flag' -o -name 'user.txt' \) \
+    -not -path '/proc/*' -not -path '/sys/*' 2>/dev/null | head -20 | sed 's/^/  /'
+
+  # THM Fortune style: game dirs nobody checks
   ls -la /usr/games/flag /usr/local/games/flag /var/games/flag /geama/flag 2>/dev/null | sed 's/^/  /'
-  echo "--- flag strings in web/app trees"
-  grep -rilE 'bestctf\{|thm\{|HTB\{' /home /var/www /opt /srv /var/tmp 2>/dev/null | head -10 | sed 's/^/  /'
+
+  echo "--- flag strings in likely app dirs (bounded)"
+  timeout 8 grep -rilE 'bestctf\{|thm\{|HTB\{' /var/www /opt /srv /var/tmp \
+    --exclude-dir=node_modules --exclude-dir=.git 2>/dev/null | head -10 | sed 's/^/  /'
 }
 
 p_auth() {
@@ -282,7 +287,7 @@ p_loot() {
     esac
   done
   echo "--- SUID files modified in the last hour (competitor backdoor copies)"
-  find / -xdev -perm -4000 -mmin -60 -type f 2>/dev/null | head -10 | sed 's/^/  /'
+  timeout 5 find / -xdev -perm -4000 -mmin -60 -type f 2>/dev/null | head -10 | sed 's/^/  /'
 }
 
 # ---------- render ----------
