@@ -38,6 +38,16 @@ while [ $# -gt 0 ]; do
 done
 CMD=${CMD:-list}
 
+# cron sets a minimal environment; systemd units have INVOCATION_ID. A plain
+# `[ -z "$TERM" ]` is not enough: cron often sets TERM=dumb, so compare the
+# value, not just emptiness.
+if [ -n "${INVOCATION_ID:-}" ] || { [ ! -t 1 ] && [ -z "${SSH_TTY:-}" ] && \
+     { [ -z "${TERM:-}" ] || [ "${TERM:-}" = dumb ]; }; }; then
+  echo "kick: відмовляюсь працювати з cron/systemd/без терміналу." >&2
+  echo "      Цикл кіків — бан 3.3/3.5. Прибери корінь доступу замість циклу." >&2
+  exit 3
+fi
+
 red()  { printf '\033[31m%s\033[0m\n' "$*"; }
 green(){ printf '\033[32m%s\033[0m\n' "$*"; }
 dim()  { printf '\033[2m%s\033[0m\n' "$*"; }
@@ -139,6 +149,12 @@ fi
 
 # ---------- pts / pid ----------
 [ -n "$SUB" ] || { echo "kick: вкажи pts/3 або PID" >&2; exit 2; }
+
+# Guard rail: this tool kills a *person's* session, not a process group. Running
+# it in a loop (or from cron) is a ban under 3.3/3.5, and it is also how people
+# delete the scoring agent. One kill per invocation, by design.
+
+
 case $SUB in ''|0|*[!0-9]*) [ "$CMD" = pid ] && { echo "kick: некоректний PID '$SUB'" >&2; exit 2; } ;; esac
 
 if [ "$CMD" = pts ]; then

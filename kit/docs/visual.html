@@ -659,8 +659,14 @@ kick:{tier:4,cat:'hold',kick:'етап 4',title:'Вибити суперника
    {c:'pkill -KILL -t pts/3',n:'одноразово, після закриття дірки'},
   ]},
   {h:'Бан (3.3/3.5)',bad:1,items:[
+   {c:'while true; do kick.sh pts 3; done',n:'цикл кіків = DoS; cron з kick.sh теж'},
    {c:'while true; do pkill -f ...; done',n:'DoS, моніторинг це бачить'},
    {c:'cat /dev/urandom > /dev/pts/3',n:'псує термінал, нічого не дає'},
+  ]},
+  {h:'Замість циклу — прибрати корінь',ok:1,items:[
+   {c:'sed -i "/<його-ключ>/d" /root/.ssh/authorized_keys',n:'один раз, і заходити йому нічим'},
+   {c:'passwd root',n:'його пароль більше не діє'},
+   {c:'crontab -l | grep -v "<маркер>" | crontab -',n:'прибрати його beacon'},
   ]},
  ],
  next:['patch']},
