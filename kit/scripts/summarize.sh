@@ -80,10 +80,43 @@ done
 hdr "secrets (trufflehog)"
 [ -f "$D"/trufflehog.txt ] && grep -aE '"DetectorName"|"Raw"' "$D"/trufflehog.txt | head -10 | hit
 
-hdr "code: high/error findings"
-for f in "$D"/semgrep.txt "$D"/bandit.txt "$D"/trivy.txt; do
-  [ -f "$f" ] || continue
-  echo "  -- $f"
-  grep -aoE '"(rule_id|test_id|VulnerabilityID|Severity)": *"[^"]*"' "$f" | sort | uniq -c | sort -rn | head -8 | hit
-done
+hdr "code: findings that matter (file:line: what)"
+# Their runners.py counts findings by severity. At stage time what helps is
+# file:line:rule, so the fix can be made without opening a JSON report.
+if [ -f "$D"/bandit.txt ]; then
+  python3 - "$D"/bandit.txt <<'PY' 2>/dev/null | hit
+import json,sys
+try: d=json.load(open(sys.argv[1],encoding='utf-8',errors='replace'))
+except Exception: sys.exit()
+for r in d.get('results',[]):
+    if r.get('issue_severity','').upper() in ('HIGH','MEDIUM'):
+        print("[%s] %s:%s %s %s" % (r.get('issue_severity'), r.get('filename'),
+              r.get('line_number'), r.get('test_id'), str(r.get('issue_text',''))[:70]))
+PY
+fi
+if [ -f "$D"/semgrep.txt ]; then
+  python3 - "$D"/semgrep.txt <<'PY' 2>/dev/null | hit
+import json,sys
+try: d=json.load(open(sys.argv[1],encoding='utf-8',errors='replace'))
+except Exception: sys.exit()
+for r in d.get('results',[]):
+    sev=((r.get('extra') or {}).get('severity') or 'INFO').upper()
+    if sev in ('ERROR','WARNING'):
+        print("[%s] %s:%s %s" % (sev, r.get('path'),
+              (r.get('start') or {}).get('line'), str(r.get('check_id',''))[-42:]))
+PY
+fi
+if [ -f "$D"/trivy.txt ]; then
+  python3 - "$D"/trivy.txt <<'PY' 2>/dev/null | hit
+import json,sys
+try: d=json.load(open(sys.argv[1],encoding='utf-8',errors='replace'))
+except Exception: sys.exit()
+for res in d.get('Results',[]):
+    for v in (res.get('Vulnerabilities') or []):
+        if (v.get('Severity') or '').upper() in ('CRITICAL','HIGH'):
+            print("[%s] %s %s %s %s" % (v.get('Severity'), res.get('Target'),
+                  v.get('VulnerabilityID'), v.get('PkgName'), v.get('InstalledVersion')))
+PY
+fi
+echo
 echo
