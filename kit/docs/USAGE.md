@@ -15,33 +15,41 @@
 
 ---
 
-## 0.0 Де що запускається (і чому саме там)
+## Де що запускається — повна матриця
 
-Головне правило безпеки: **скіл на цілі — мінімум**. Усе, що можна порахувати
-на своїй Kali, рахується на Kali: там наш інструментарій, наші логи, і **жодного
-нашого файлу в оцінюваному каталозі**.
+| Скрипт | Kali | Ціль | По stdin на ціль |
+|---|:--:|:--:|:--:|
+| `build.sh` | так | — | — |
+| `verify-kit.sh` | так | — | — |
+| `normalize.sh` | так | — | — |
+| `install-tools.sh` | так | — | — |
+| `push.sh` | так | — | — |
+| `teamenv.sh` | так | — | — |
+| `kothscan.sh` | так | — | — (сам ходить на ціль по ssh) |
+| `summarize.sh` | так | — | — |
+| **`deploy.sh`** | — | так | **так** |
+| **`kothmon.sh`** | — | так | **так** |
+| `kingd`, `kingguard.so` | — | так | бінарники: tar через ssh |
+| `kgremove`, `procscan` | — | так | те саме |
 
-| Скрипт | Де | Чому саме там |
-|---|---|---|
-| `build.sh`, `verify-kit.sh`, `normalize.sh` | `[WIN]` / WSL | компіляція; на цілі компілятора може не бути |
-| `install-tools.sh` | `[KALI]` | ставить тулзи, не має сенсу на цілі |
-| `push.sh` | `[WIN]` | доставка на Kali |
-| `teamenv.sh` | `[KALI]` | читає **наш** VPN-інтерфейс |
-| `kothscan.sh` | `[KALI]` | сканує ціль **ззовні**; `-b host -U root` ходить на ціль лише за виводом |
-| `summarize.sh` | `[KALI]` | читає `runs/` на Kali |
-| **`deploy.sh`** | `[TARGET/root]` | мусить поставити файли на цілі |
-| **`kingd`** | `[TARGET/root]` | стереже файл на цілі |
-| **`kothmon.sh`** | `[TARGET/root]` | читає `/proc` цілі |
-| `kgremove`, `procscan` | `[TARGET/root]` | працюють із `/proc` і `ld.so.preload` цілі |
+Операційні (ті, що торкаються цілі) — тільки два скрипти: `deploy.sh` і
+`kothmon.sh`. Обидва приймають себе по stdin:
 
-**Скіл на цілі зведений до:** `/root/.kc/` (один каталог, 0700), `/etc/ld.so.preload`
-(один рядок), `/etc/cron.d/.kc` (один файл), `/dev/shm/.kc.{pid,lock}` (tmpfs).
-`kothscan.sh -b host` пише на ціль лише `/tmp/.ks` — **не** `/root`.
+```bash
+# [KALI] нічого не копіюючи на ціль
+ssh -T root@10.0.<G>0.10 'bash -s -- -t mohyla' < deploy.sh
+ssh -T root@10.0.<G>0.10 'bash -s -- -l 1 -o -'  < kothmon.sh
+ssh -T root@10.0.<G>0.10 'bash -s'               < kothmon.sh   # живий дашборд
+```
 
-### Чому не «все на Kali»
+Бінарники (`kingd`, `kgremove`, `procscan`, `kingguard.so`) мусять лежати на
+цілі — вони працюють із `/proc` і `ld.so.preload` цілі, ззовні їх не замінити.
+Доставляються одним tar-пайпом, без scp:
 
-`kingd` працює з файлом **на цілі**; ззовні його не замінити. Але й тримати
-його на цілі довше, ніж треба, не варто: це наш слід.
+```bash
+tar -C ~/ctf/kothkit -czf - kingd kingguard.so kgremove procscan \
+  | ssh -T root@10.0.<G>0.10 'mkdir -p /root/.kc && tar -C /root/.kc -xzf -'
+```
 
 ---
 
