@@ -1,0 +1,4 @@
+/kit/dist/
+/kit/runs/
+*.o
+.DS_Store

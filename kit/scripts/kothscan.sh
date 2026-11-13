@@ -1,0 +1,199 @@
+#!/bin/bash
+# kothscan.sh — one-shot vuln sweep of OUR target box, adapted from
+# tottfiy/course-work (FastAPI scanner) into a CLI that fits a 1-hour stage.
+#
+#   ./kothscan.sh -H 10.0.80.10 -u http://10.0.80.10/ -b web
+#   ./kothscan.sh -H 10.0.80.10 -b host -U root -k ~/.ssh/kali_ctf   # via ssh
+#   ./kothscan.sh -l                      # what is installed on this Kali
+#   ./kothscan.sh -H ... -b web -n        # dry run: print commands only
+#
+# Bundles (pick one):
+#   web    whatweb, nikto, nuclei(cve/exposure/misconfig/default-login), dalfox,
+#          testssl, nmap http scripts, gobuster-style dir check via ffuf if present
+#   host   nmap -sV -sC, then LOCAL checks on the target through ssh:
+#          linpeas, LinEnum, lynis --pentest, rkhunter, chkrootkit, SUID/cap scan
+#   code   semgrep, bandit, trivy fs, trufflehog against an app tree (path needed)
+#   all    web + host (host part only when -U is given)
+#
+# Rule guard: no DoS. nuclei runs with -exclude-tags dos, masscan is capped at
+# --rate 2000, every tool has a timeout, and nothing here touches the platform
+# or neighbouring subnets. Output goes to ./runs/<timestamp>/.
+set -u
+
+HOST=""
+URL=""
+BUNDLE=web
+OUTDIR=""
+SSH_USER=""
+SSH_KEY=""
+SSH_PORT=22
+APP_DIR=""
+DRY=0
+LIST=0
+ONLY=""
+TIMEOUT_MUL=1
+
+usage() { sed -n '2,26p' "$0"; }
+
+while getopts "H:u:b:o:U:k:p:d:lnh" opt; do
+  case $opt in
+    H) HOST=$OPTARG ;;
+    u) URL=$OPTARG ;;
+    b) BUNDLE=$OPTARG ;;
+    o) OUTDIR=$OPTARG ;;
+    U) SSH_USER=$OPTARG ;;
+    k) SSH_KEY=$OPTARG ;;
+    p) SSH_PORT=$OPTARG ;;
+    d) APP_DIR=$OPTARG ;;
+    l) LIST=1 ;;
+    n) DRY=1 ;;
+    h) usage; exit 0 ;;
+    *) usage; exit 2 ;;
+  esac
+done
+
+[ -n "$HOST" ] || [ -n "$URL" ] || [ "$LIST" = 1 ] || { usage; exit 2; }
+[ -n "$URL" ] || URL="http://$HOST/"
+URL=${URL%/}          # no trailing slash: every call site appends /path
+HOST=${HOST:-${URL#*://}}; HOST=${HOST%%/*}; HOST=${HOST%%:*}
+
+TS=$(date +%Y%m%d-%H%M%S)
+OUTDIR=${OUTDIR:-./runs/$TS}
+mkdir -p "$OUTDIR"
+LOG="$OUTDIR/index.log"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+say() { printf '%s\n' "$*" | tee -a "$LOG" >&2; }
+
+run() { # run <name> <timeout> <cmd...>
+  local name=$1 tmo=$2; shift 2
+  local out="$OUTDIR/$name.txt"
+  say "== $name: $*"
+  if [ "$DRY" = 1 ]; then
+    printf '  (dry) %s > %s\n' "$*" "$out" | tee -a "$LOG"
+    return 0
+  fi
+  local t0; t0=$(date +%s)
+  timeout "$((tmo * TIMEOUT_MUL))" "$@" >"$out" 2>&1
+  local rc=$?
+  local dt=$(( $(date +%s) - t0 ))
+  say "   rc=$rc ${dt}s -> $out ($(wc -l <"$out" 2>/dev/null || echo 0) lines)"
+  return $rc
+}
+
+ssh_run() { # ssh_run <name> <timeout> <remote command string>
+  local name=$1 tmo=$2; shift 2
+  local out="$OUTDIR/$name.txt"
+  [ -n "$SSH_USER" ] || { say "-- $name skipped (no -U)"; return 0; }
+  say "== $name (remote): $*"
+  if [ "$DRY" = 1 ]; then
+    printf '  (dry) ssh %s@%s %s > %s\n' "$SSH_USER" "$HOST" "$*" "$out" | tee -a "$LOG"
+    return 0
+  fi
+  timeout "$((tmo * TIMEOUT_MUL))" ssh -p "$SSH_PORT" \
+      ${SSH_KEY:+-i "$SSH_KEY"} -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+      "$SSH_USER@$HOST" "$@" >"$out" 2>&1
+  local rc=$?
+  say "   rc=$rc -> $out"
+  return $rc
+}
+
+# ---------------- inventory ----------------
+
+if [ "$LIST" = 1 ]; then
+  printf '%-14s %s\n' TOOL STATUS
+  for t in nmap masscan nikto whatweb wpscan nuclei dalfox ffuf testssl.sh \
+           linpeas LinEnum lynis rkhunter chkrootkit clamscan semgrep bandit trivy trufflehog tshark; do
+    # linpeas/LinEnum live in a tools dir, not on PATH
+    if have "$t"; then printf '%-14s %s\n' "$t" "$(command -v "$t")"
+    else printf '%-14s %s\n' "$t" "-"; fi
+  done
+  echo
+  echo "missing pieces: install.sh from tottfiy/course-work covers most;"
+  echo "  go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"
+  echo "  go install github.com/projectdiscovery/ffuf@latest"
+  exit 0
+fi
+
+say "target=$HOST url=$URL bundle=$BUNDLE out=$OUTDIR"
+say "rules: our own box only (10.0.N0.10); no DoS (-exclude-tags dos), no platform scans"
+
+# ---------------- web ----------------
+
+web_bundle() {
+  run nmap-web 600 nmap -Pn -sC -sV --script "http-title,http-headers,http-enum,http-shellshock" \
+      -p 80,443,8080,8000,5000,3000,8443 "$HOST"
+  if have whatweb; then run whatweb 300 whatweb -a 3 "$URL"; else say "-- whatweb absent"; fi
+  if have nikto; then run nikto 900 nikto -host "$URL" -maxtime 600s -nointeractive; else say "-- nikto absent"; fi
+  if have nuclei; then
+    # severity + tags chosen to avoid the dos template family entirely
+    run nuclei 1200 nuclei -u "$URL" -severity critical,high,medium \
+        -tags cve,exposure,misconfig,default-login,tech -exclude-tags dos,fuzz \
+        -timeout 8 -retries 1 -rate-limit 60 -jsonl
+  else say "-- nuclei absent"; fi
+  if have dalfox; then run dalfox 600 dalfox url "$URL" --skip-bav --silence; else say "-- dalfox absent"; fi
+  if have testssl.sh; then run testssl 600 testssl.sh --quiet --severity HIGH "$HOST:443"; else say "-- testssl absent"; fi
+  if have ffuf; then
+    if [ -r /usr/share/wordlists/dirb/common.txt ]; then
+      run ffuf-dirs 600 ffuf -s -w /usr/share/wordlists/dirb/common.txt -u "$URL/FUZZ" \
+          -mc 200,204,301,302,401,403 -t 40 -rate 40
+    else say "-- ffuf present, wordlist missing"; fi
+  fi
+  # quick manual probes that cost nothing and often win a stage
+  run probes 120 bash -c '
+    for p in /koth /flag /flags /king.txt /api /admin /.git/config /.env /backup.zip /phpinfo.php /server-status; do
+      code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "'"$URL"'$p")
+      [ "$code" != 404 ] && echo "$code $p"
+    done'
+}
+
+# ---------------- host (through ssh) ----------------
+
+host_bundle() {
+  run nmap-host 600 nmap -Pn -sV -sC -p- --min-rate 1000 --max-retries 2 "$HOST"
+  if [ -z "$SSH_USER" ]; then
+    say "-- host bundle needs -U <user>; skipping local checks"
+    return 0
+  fi
+  # stage the checks on the target into /tmp (not /root: that is the scored dir)
+  ssh_run put-tools 120 "mkdir -p /tmp/.ks && echo ok"
+  if [ "$DRY" = 0 ]; then
+    for f in /usr/share/linpeas/linpeas.sh ./tools/linpeas.sh ./linpeas.sh; do
+      [ -r "$f" ] || continue
+      say "== staging linpeas from $f"
+      scp -q -P "$SSH_PORT" ${SSH_KEY:+-i "$SSH_KEY"} -o BatchMode=yes \
+          "$f" "$SSH_USER@$HOST:/tmp/.ks/linpeas.sh" && break
+    done
+  fi
+  ssh_run linpeas 1200 'chmod +x /tmp/.ks/linpeas.sh 2>/dev/null; /tmp/.ks/linpeas.sh -a 2>/dev/null'
+  ssh_run enum-core 300 'id; uname -a; cat /etc/os-release | head -3; sudo -n -l 2>&1; getcap -r / 2>/dev/null | head -40'
+  ssh_run suid 300 'find / -xdev -perm -4000 -type f 2>/dev/null'
+  ssh_run cron-writable 300 'ls -la /etc/cron.* /var/spool/cron 2>/dev/null; find /etc/cron* -writable 2>/dev/null'
+  ssh_run services 200 'ss -tlnp 2>/dev/null; systemctl list-units --type=service --state=running --no-pager 2>/dev/null | head -30'
+  ssh_run creds-hunt 600 'grep -rIl --include=*.php --include=*.env --include=*.yml --include=*.conf -E "password|passwd|DB_PASS" /var/www /opt /srv 2>/dev/null | head -20'
+  if have lynis; then ssh_run lynis 1800 'lynis audit system --pentest --quiet 2>/dev/null | tail -80'; fi
+  ssh_run rootkit 600 'rkhunter --check --sk 2>/dev/null | tail -40; chkrootkit 2>/dev/null | grep -i infected'
+}
+
+# ---------------- code ----------------
+
+code_bundle() {
+  local d=${APP_DIR:-.}
+  if have semgrep; then run semgrep 1200 semgrep --config auto --json --quiet "$d"; else say "-- semgrep absent"; fi
+  if have bandit; then run bandit 600 bandit -r "$d" -f json -q; else say "-- bandit absent"; fi
+  if have trivy; then run trivy 1200 trivy fs "$d" --format json --quiet; else say "-- trivy absent"; fi
+  if have trufflehog; then run trufflehog 900 trufflehog filesystem "$d" --no-update --json; else say "-- trufflehog absent"; fi
+}
+
+case $BUNDLE in
+  web)  web_bundle ;;
+  host) host_bundle ;;
+  code) code_bundle ;;
+  all)  web_bundle; host_bundle ;;
+  *) echo "kothscan: unknown bundle $BUNDLE (web|host|code|all)" >&2; exit 2 ;;
+esac
+
+say "done. index: $LOG"
+say "parsed view: ./runs/latest -> summarize.sh $OUTDIR"
+exit 0
