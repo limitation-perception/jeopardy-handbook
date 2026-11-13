@@ -137,6 +137,54 @@
 - **Verify:** обидві команди мають бути порожні на чистому хості. Якщо ні — це чужий руткіт: спершу прибери `ld.so.preload` (§11), бо динамічний `kill`/`ps` брешуть.
 - ⚠ **Не** вбивай знайдені PID сліпо: `gid 5005` може бути нашим власним `kingd`-маркером. Перевір `readlink /proc/<pid>/exe` перед `kill`.
 
+### 13. JWT Manipulation (підробка токена / alg:none / слабкий секрет)
+- **Before:** Сервіс приймає `alg:none`, перевіряє підпис зі слабким/дефолтним секретом, або взагалі `verify=False`. Атакувальник підміняє `{"user":"admin","role":"admin"}` і логіниться кимось іншим (це теж Broken Access Control).
+- **After:** Фіксований сильний алгоритм, **явний список `algorithms`** (ніколи `none`), секрет із 32+ байт ентропії, перевірка `exp`:
+  ```python
+  # Flask / PyJWT — НЕ algorithms=["none"], НЕ verify=False, НЕ options={"verify_signature": False}
+  import jwt
+  data = jwt.decode(token, app.config["SECRET_KEY"],
+                    algorithms=["HS256"], options={"require": ["exp"]})
+  ```
+  ```python
+  # Ротація секрету (старі підроблені токени стають невалідні):
+  #   SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))")
+  # Node (jsonwebtoken): jwt.verify(token, SECRET, {algorithms: ["HS256"]})
+  ```
+  Якщо бек на RS256 — приймай **тільки** `RS256` і публічний ключ, щоб закрити RS256→HS256 confusion.
+- **Verify:** `[Target]` згенерований `alg:none`-токен має давати `401/403`, легітимний логін — `200`:
+  `[Target] flask-unsign --unsign --server http://127.0.0.1:5000/ 2>/dev/null; echo "---"; curl -sS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:5000/` (другий рядок: `200`).
+
+### 14. IDOR / Broken Access Control (перевірка власника й ролі)
+- **Before:** `GET /api/user/123` або `/invoice?id=5` віддає об'єкт **без перевірки**, що він належить поточному юзерові; `/admin` доступний будь-кому з сесією.
+- **After:** Перевірка власника/ролі **на боці сервера** перед видачею, а не приховування посилань у UI:
+  ```python
+  # Flask / SQLAlchemy — власник об'єкта
+  obj = Model.query.get_or_404(obj_id)
+  if obj.owner_id != current_user.id:
+      abort(403)                       # не 404-мовчанка, саме відмова доступу
+  return jsonify(obj.public())
+  ```
+  ```python
+  # Функційний рівень: роль на кожному захищеному маршруті
+  from functools import wraps
+  def admin_only(f):
+      @wraps(f)
+      def w(*a, **k):
+          if not getattr(current_user, "is_admin", False): abort(403)
+          return f(*a, **k)
+      return w
+  @app.route("/admin"); @admin_only          # ← декоратор, а не лише прихований лінк
+  ```
+  ```php
+  // PHP-аналог
+  $row = $stmt->fetch();                       // SELECT ... WHERE id=? (prepared)
+  if ($row['owner_id'] !== $_SESSION['uid']) { http_response_code(403); exit; }
+  ```
+- **Verify:** `[Target]` запит на **чужий** `id` під своєю сесією має давати `403`, на свій — `200`:
+  `[Target] curl -sS -o /dev/null -w "%{http_code}\n" -b "session=<наша>" http://127.0.0.1:5000/api/user/1` (`403`) &&
+  `[Target] curl -sS -o /dev/null -w "%{http_code}\n" -b "session=<наша>" http://127.0.0.1:5000/api/user/<наш_id>` (`200`).
+
 ---
 
 ## 3. Чекліст після патчу
