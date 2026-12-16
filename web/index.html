@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jeopardy</title>
+<style>
+  :root{
+    /* палітра у стилі ventriloc: глибокий коричневий + помаранчевий + кремовий */
+    --bg:#3a120b; --bg-deep:#2a0c06; --panel:#481a10; --panel2:#571f13;
+    --line:rgba(236,106,45,.20); --line-soft:rgba(240,230,220,.08);
+    --txt:#f0e6dc; --dim:#c89b84; --accent:#ec6a2d; --accent-soft:#f3946b;
+    --ink:#2a0c06; --ok:#8ec08a; --bad:#ea6a4e; --warn:#e3a84f;
+    --mono:ui-monospace,"JetBrains Mono","Cascadia Code",Consolas,monospace;
+    --sans:system-ui,"Segoe UI","Helvetica Neue",Arial,sans-serif;
+    --serif:"Hoefler Text","Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;min-height:100vh;color:var(--txt);
+    font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(1200px 600px at 100% -200px,rgba(236,106,45,.16),transparent 55%),
+      radial-gradient(900px 600px at -10% 10%,rgba(236,106,45,.07),transparent 55%),
+      repeating-radial-gradient(circle at 50% 120%,transparent 0 78px,rgba(236,106,45,.035) 78px 79px),
+      var(--bg)}
+  header{padding:26px 34px 10px;display:flex;align-items:center;gap:16px}
+  .logo{font-weight:800;font-size:27px;letter-spacing:-.5px;color:var(--accent);display:flex;align-items:center;gap:6px}
+  .logo .mark{color:var(--accent);font-size:20px;transform:translateY(1px)}
+  .tagline{color:var(--dim);font-size:13px;letter-spacing:.3px;align-self:flex-end;padding-bottom:5px}
+  .hero{padding:4px 34px 22px;max-width:1080px}
+  .hero h1{font-family:var(--serif);font-weight:500;font-size:clamp(34px,5vw,56px);line-height:1.02;
+    margin:.1em 0 .18em;letter-spacing:-.5px;color:var(--txt)}
+  .hero h1 em{font-style:italic;color:var(--accent)}
+  .hero p{color:var(--dim);font-size:15px;margin:0;max-width:640px}
+  nav{display:flex;gap:4px;padding:0 28px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10;
+    background:rgba(42,12,6,.82);backdrop-filter:blur(10px)}
+  nav button{background:none;border:0;color:var(--dim);padding:14px 18px;cursor:pointer;font-size:14px;
+    font-weight:600;border-bottom:2px solid transparent;transition:.15s}
+  nav button:hover{color:var(--txt)}
+  nav button.on{color:var(--accent);border-bottom-color:var(--accent)}
+  main{max-width:1080px;margin:0 auto;padding:28px 24px 90px}
+  .tab{display:none;animation:fade .25s ease} .tab.on{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+  h2{font-family:var(--serif);font-weight:500;margin:.1em 0 .5em;font-size:24px;letter-spacing:-.3px}
+  .card{background:linear-gradient(180deg,var(--panel),var(--bg-deep));border:1px solid var(--line);
+    border-radius:16px;padding:24px;margin-bottom:18px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+  label{display:block;color:var(--dim);font-size:12px;font-weight:600;margin:12px 0 5px;text-transform:uppercase;letter-spacing:.5px}
+  input,textarea{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:10px;
+    color:var(--txt);padding:11px 13px;font-size:14px;font-family:var(--mono);transition:.15s}
+  input:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(236,106,45,.18)}
+  textarea{resize:vertical;min-height:140px;line-height:1.5}
+  .row{display:flex;gap:14px;flex-wrap:wrap} .row>div{flex:1;min-width:180px}
+  button.go{background:linear-gradient(95deg,var(--accent),var(--accent-soft));border:0;color:#fff;
+    padding:12px 26px;border-radius:30px;font-size:14px;font-weight:700;cursor:pointer;margin-top:18px;
+    transition:.15s;box-shadow:0 6px 18px rgba(236,106,45,.28)}
+  button.go:hover{filter:brightness(1.07);transform:translateY(-1px)} button.go:disabled{opacity:.5;cursor:default;transform:none}
+  .muted{color:var(--dim);font-size:13px}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13.5px}
+  th,td{padding:9px 12px;border-bottom:1px solid var(--line-soft);text-align:left;vertical-align:top}
+  thead th{color:var(--dim);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;
+    background:rgba(236,106,45,.05)}
+  tbody tr:hover{background:rgba(236,106,45,.05)}
+  .pill{display:inline-block;padding:2px 10px;border-radius:30px;font-size:12px;font-weight:600;white-space:nowrap}
+  .pill.ok{background:rgba(142,192,138,.16);color:var(--ok)} .pill.bad{background:rgba(234,106,78,.16);color:var(--bad)}
+  .pill.unk{background:rgba(227,168,79,.16);color:var(--warn)}
+  .verdict div{padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:14px} .verdict div:last-child{border:0}
+  .cmd{background:var(--bg-deep);border:1px solid var(--line);border-radius:11px;padding:13px 15px;
+    font-family:var(--mono);font-size:13px;color:#f3e3d7;display:flex;justify-content:space-between;
+    align-items:center;gap:12px;margin-top:11px;word-break:break-all}
+  .cmd .btns{display:flex;gap:8px;flex-shrink:0}
+  .cmd button{background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+    border-radius:8px;padding:7px 13px;font-size:12px;cursor:pointer;white-space:nowrap;transition:.15s}
+  .cmd button:hover{border-color:var(--accent)}
+  .cmd button.rec{border-color:var(--accent);color:#fff;background:rgba(236,106,45,.2)}
+  .drop{border:2px dashed var(--line);border-radius:16px;padding:46px;text-align:center;color:var(--dim);
+    cursor:pointer;transition:.15s;font-size:14px}
+  .drop:hover,.drop.over{border-color:var(--accent);color:var(--txt);background:rgba(236,106,45,.06)}
+  pre.out{background:var(--bg-deep);border:1px solid var(--line);border-radius:11px;padding:15px;overflow:auto;
+    font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;word-break:break-word;max-height:560px;color:#f3e3d7}
+  .warn{color:var(--warn)} .spin{color:var(--accent)}
+  .cheatlinks{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+  .cheatlinks a{color:var(--dim);text-decoration:none;border:1px solid var(--line);padding:7px 13px;
+    border-radius:20px;font-size:13px;transition:.15s;cursor:pointer}
+  .cheatlinks a:hover{border-color:var(--accent);color:var(--txt)}
+  .cheatlinks a.on{background:rgba(236,106,45,.16);border-color:var(--accent);color:#fff}
+
+  /* --- аналізатор процесів --- */
+  .proc-summary{font-size:13.5px;margin:4px 0 2px;line-height:1.7}
+  .proc-summary b{color:var(--txt)}
+  .lead{background:rgba(234,106,78,.08);border:1px solid rgba(234,106,78,.3);border-radius:11px;
+    padding:12px 15px;margin:12px 0;font-size:13.5px}
+  .lead b{color:var(--accent-soft)}
+  table.procs td{font-size:12.5px} table.procs code{font-family:var(--mono);font-size:12px;color:#f3d9c9;
+    background:rgba(236,106,45,.1);padding:1px 5px;border-radius:5px}
+  table.procs tr.clk{cursor:pointer}
+  .chips{display:flex;flex-wrap:wrap;gap:4px}
+  .chip{display:inline-block;padding:1.5px 8px;border-radius:20px;font-size:11px;font-weight:600;white-space:nowrap}
+  .chip.r{background:rgba(234,106,78,.18);color:var(--bad)} .chip.o{background:rgba(227,168,79,.18);color:var(--warn)}
+  .cmdcell{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+  tr.ln-self td{background:rgba(236,106,45,.14)!important;box-shadow:inset 3px 0 0 var(--accent)}
+  tr.ln-parent td{background:rgba(142,192,138,.12)!important;box-shadow:inset 3px 0 0 var(--ok)}
+  tr.ln-child td{background:rgba(227,168,79,.1)!important;box-shadow:inset 3px 0 0 var(--warn)}
+  .lnhint{font-size:12.5px;color:var(--dim);margin:8px 0}
+  .lnhint b.s{color:var(--accent)} .lnhint b.p{color:var(--ok)} .lnhint b.c{color:var(--warn)}
+
+  /* --- rendered markdown --- */
+  .md{font-size:14.5px}
+  .md h1{font-family:var(--serif);font-weight:500;font-size:30px;margin:.2em 0 .5em;padding-bottom:.3em;border-bottom:1px solid var(--line)}
+  .md h2{font-family:var(--serif);font-weight:500;font-size:23px;margin:1.3em 0 .5em;color:var(--txt)}
+  .md h2::before{content:"";display:inline-block;width:3px;height:18px;background:var(--accent);
+    border-radius:3px;margin-right:10px;vertical-align:-3px}
+  .md h3{font-size:16px;font-weight:700;margin:1.1em 0 .4em;color:var(--accent-soft)}
+  .md p{margin:.6em 0} .md ul{margin:.5em 0;padding-left:22px} .md li{margin:.25em 0}
+  .md a{color:var(--accent-soft);text-decoration:none;border-bottom:1px solid rgba(243,148,107,.35)}
+  .md a:hover{border-bottom-color:var(--accent-soft)}
+  .md code{background:rgba(236,106,45,.14);color:#f3d9c9;padding:1.5px 6px;border-radius:5px;
+    font-family:var(--mono);font-size:.9em}
+  .md pre{background:var(--bg-deep);border:1px solid var(--line);border-radius:11px;padding:14px;overflow:auto;margin:.7em 0}
+  .md pre code{background:none;color:#f3e3d7;padding:0;font-size:12.5px;line-height:1.55}
+  .md blockquote{margin:.7em 0;padding:4px 16px;border-left:3px solid var(--accent);
+    background:rgba(236,106,45,.07);border-radius:0 8px 8px 0;color:#e7d6c9}
+  .md table{margin:.8em 0} .md hr{border:0;border-top:1px solid var(--line);margin:1.2em 0}
+  .md strong{color:#fff}
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">jeopardy<span class="mark">&#9656;</span></span>
+  <span class="tagline">CTF console &middot; локально, без мережі</span>
+</header>
+<div class="hero">
+  <h1>Together, we turn <em>data</em> into <em>flags</em>.</h1>
+  <p>Довідник, автосолвери, підключення до цілі та розбір процесів Windows — усе офлайн, на цій машині.</p>
+</div>
+<nav>
+  <button class="on" data-tab="connect">&#127919; Connect</button>
+  <button data-tab="solvers">&#129513; Solvers</button>
+  <button data-tab="procs">&#128269; Процеси</button>
+  <button data-tab="cheats">&#128209; Cheatsheets</button>
+</nav>
+<main>
+
+  <section class="tab on" id="connect">
+    <div class="card">
+      <h2>Підключення до цілі</h2>
+      <p class="muted">Введи дані — перевірю, які порти відкриті, чи підходять креди для WinRM/SSH/RDP,
+        і дам готову команду. Нічого не виходить за межі цієї машини.</p>
+      <div class="row">
+        <div><label>IP / host</label><input id="ip" placeholder="10.0.0.10" autocomplete="off"></div>
+        <div><label>Користувач</label><input id="user" placeholder="Administrator" autocomplete="off"></div>
+      </div>
+      <div class="row">
+        <div><label>Пароль</label><input id="password" type="password" autocomplete="off"></div>
+        <div><label>або NTLM-хеш (опц.)</label><input id="nthash" placeholder="aad3b...:ff..." autocomplete="off"></div>
+      </div>
+      <button class="go" id="checkBtn">Перевірити</button>
+      <span id="checkMsg" class="muted" style="margin-left:12px"></span>
+    </div>
+    <div class="card" id="result" style="display:none">
+      <h2>Порти</h2>
+      <table id="ports"></table>
+      <h2 style="margin-top:22px">Вердикт</h2>
+      <div class="verdict" id="verdict"></div>
+      <h2 style="margin-top:22px">Команди для шелу</h2>
+      <div id="cmds"></div>
+      <p class="muted" id="missing"></p>
+    </div>
+  </section>
+
+  <section class="tab" id="solvers">
+    <div class="card">
+      <h2>Автосолвер</h2>
+      <p class="muted">Кинь файл (картинка, pcap, бінарник, лог, архів…). Виклик іде через
+        <code>scripts/ctf</code> — він сам обере потрібний солвер.</p>
+      <div class="drop" id="drop">&#11014; Перетягни файл сюди або клікни</div>
+      <input type="file" id="file" style="display:none">
+    </div>
+    <div class="card" id="solveOut" style="display:none">
+      <h2>Результат</h2>
+      <pre class="out" id="solveText"></pre>
+    </div>
+  </section>
+
+  <section class="tab" id="procs">
+    <div class="card">
+      <h2>Аналіз процесів Windows</h2>
+      <p class="muted">Встав вивід процесів із хоста — підсвічу підозрілі за детермінованими правилами
+        (ті самі червоні прапорці, що в довіднику) і покажу, <b>хто кого запустив</b>. Це
+        <b>ранжування підозри, а не оракул</b>: рішення — за тобою. Жодного ШІ, усе локально.</p>
+      <div class="cmd"><span id="csvCmd">Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Csv -NoTypeInformation</span>
+        <span class="btns"><button onclick="copyCmd(this)" data-c="Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Csv -NoTypeInformation">копі</button></span></div>
+      <label style="margin-top:16px">Вивід (CSV від ConvertTo-Csv, або Format-List)</label>
+      <textarea id="procIn" placeholder='"ProcessId","ParentProcessId","Name","ExecutablePath","CommandLine"&#10;"1234","567","svchost.exe","C:\Windows\System32\svchost.exe","..."'></textarea>
+      <button class="go" id="procBtn">Аналізувати</button>
+      <span id="procMsg" class="muted" style="margin-left:12px"></span>
+    </div>
+    <div class="card" id="procOut" style="display:none">
+      <div class="proc-summary" id="procSummary"></div>
+      <div id="procLead"></div>
+      <div class="lnhint" id="procLnHint" style="display:none"></div>
+      <div id="procTable"></div>
+      <blockquote class="md" style="margin-top:14px"><b>Підпис не видно з цього виводу.</b> Перевір окремо на хості:
+        <code>Get-AuthenticodeSignature &lt;шлях.exe&gt; | Select Status,SignerCertificate</code> — валідний Microsoft-підпис знімає більшість підозр.</blockquote>
+    </div>
+  </section>
+
+  <section class="tab" id="cheats">
+    <div class="card">
+      <div class="cheatlinks" id="cheatLinks"></div>
+    </div>
+    <div class="card"><div class="md" id="cheatBody">Обери довідник &#8593;</div></div>
+  </section>
+
+</main>
+<script>
+const TOKEN="__TOKEN__";
+const q=s=>document.querySelector(s);
+const api=(p,o={})=>fetch(p+(p.includes("?")?"&":"?")+"token="+TOKEN,Object.assign({headers:{"X-Token":TOKEN}},o));
+
+// ---- markdown renderer (compact, offline, no deps) ----
+function esc(s){return(s+"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function inlineMd(s){
+  const codes=[];
+  s=s.replace(/`([^`]+)`/g,(m,c)=>{codes.push(c);return "\u0001"+(codes.length-1)+"\u0001";});
+  s=esc(s);
+  s=s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(m,t,u)=>'<a href="'+u+'" target="_blank" rel="noopener">'+t+'</a>');
+  s=s.replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>");
+  s=s.replace(/\u0001(\d+)\u0001/g,(m,i)=>"<code>"+esc(codes[i])+"</code>");
+  return s;
+}
+function mdToHtml(md){
+  const L=md.replace(/\r/g,"").split("\n"); const out=[]; let i=0, inList=false;
+  const closeList=()=>{if(inList){out.push("</ul>");inList=false;}};
+  while(i<L.length){
+    let line=L[i];
+    if(/^```/.test(line)){                                   // code fence
+      const buf=[]; i++;
+      while(i<L.length && !/^```/.test(L[i])){buf.push(L[i]);i++;}
+      i++; closeList(); out.push("<pre><code>"+esc(buf.join("\n"))+"</code></pre>"); continue;
+    }
+    // table: header row + separator
+    if(/^\s*\|.*\|\s*$/.test(line) && i+1<L.length && /^\s*\|?[\s:|-]+\|?\s*$/.test(L[i+1]) && L[i+1].includes("-")){
+      const cells=r=>r.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim());
+      const head=cells(line); i+=2; const rows=[];
+      while(i<L.length && /^\s*\|.*\|\s*$/.test(L[i])){rows.push(cells(L[i]));i++;}
+      closeList();
+      out.push("<table><thead><tr>"+head.map(h=>"<th>"+inlineMd(h)+"</th>").join("")+"</tr></thead><tbody>"
+        +rows.map(r=>"<tr>"+r.map(c=>"<td>"+inlineMd(c)+"</td>").join("")+"</tr>").join("")+"</tbody></table>");
+      continue;
+    }
+    let m;
+    if(m=line.match(/^(#{1,6})\s+(.*)$/)){closeList();const n=m[1].length;out.push("<h"+n+">"+inlineMd(m[2])+"</h"+n+">");i++;continue;}
+    if(/^\s*(---+|___+|\*\*\*+)\s*$/.test(line)){closeList();out.push("<hr>");i++;continue;}
+    if(m=line.match(/^>\s?(.*)$/)){                           // blockquote (merge consecutive)
+      const buf=[]; while(i<L.length && (m=L[i].match(/^>\s?(.*)$/))){buf.push(m[1]);i++;}
+      closeList(); out.push("<blockquote>"+inlineMd(buf.join(" "))+"</blockquote>"); continue;
+    }
+    if(m=line.match(/^\s*[-*]\s+(.*)$/)){if(!inList){out.push("<ul>");inList=true;}out.push("<li>"+inlineMd(m[1])+"</li>");i++;continue;}
+    if(/^\s*$/.test(line)){closeList();i++;continue;}
+    closeList(); out.push("<p>"+inlineMd(line)+"</p>"); i++;
+  }
+  closeList(); return out.join("\n");
+}
+
+// ---- tabs ----
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));
+  document.querySelectorAll(".tab").forEach(x=>x.classList.remove("on"));
+  b.classList.add("on"); q("#"+b.dataset.tab).classList.add("on");
+  if(b.dataset.tab==="cheats" && !window._cheatLoaded){window._cheatLoaded=1;loadCheat("INDEX.md");}
+});
+
+// ---- Connect ----
+q("#checkBtn").onclick=async()=>{
+  const body={ip:q("#ip").value,user:q("#user").value,password:q("#password").value,nthash:q("#nthash").value};
+  if(!body.ip){q("#checkMsg").textContent="впиши IP";return;}
+  q("#checkBtn").disabled=true; q("#checkMsg").innerHTML='<span class="spin">сканую…</span>';
+  try{
+    const r=await(await api("/api/check",{method:"POST",body:JSON.stringify(body)})).json();
+    if(r.error){q("#checkMsg").innerHTML='<span class="warn">'+r.error+'</span>';return;}
+    renderResult(r,body); q("#checkMsg").textContent="";
+  }catch(e){q("#checkMsg").innerHTML='<span class="warn">помилка: '+e+'</span>';}
+  finally{q("#checkBtn").disabled=false;}
+};
+function pill(st){const m={ok:["ok","✓ підходять"],bad:["bad","✗ ні"],unknown:["unk","? не перевірено"]};const[c,t]=m[st]||m.unknown;return'<span class="pill '+c+'">'+t+'</span>';}
+function renderResult(r,body){
+  q("#result").style.display="block";
+  let pt="<thead><tr><th>Порт</th><th>Стан</th><th>Креди</th></tr></thead><tbody>";
+  const am={"5985 (winrm)":"winrm","5986 (winrm-tls)":"winrm","22 (ssh)":"ssh","3389 (rdp)":"rdp"};
+  for(const[k,open] of Object.entries(r.ports)){const a=r.auth[am[k]];
+    pt+="<tr><td>"+k+"</td><td><span class='pill "+(open?"ok":"bad")+"'>"+(open?"відкритий":"закритий")+"</span></td><td>"
+      +(open&&a?pill(a.state)+" <span class='muted'>"+(a.why||"")+"</span>":"—")+"</td></tr>";}
+  q("#ports").innerHTML=pt+"</tbody>";
+  q("#verdict").innerHTML=r.verdict.map(v=>"<div>"+esc(v)+"</div>").join("")||"<div class='muted'>—</div>";
+  const order=["winrm","ssh","rdp"];
+  q("#cmds").innerHTML=order.filter(m=>r.commands[m]).map(m=>{const rec=(m===r.recommended);
+    return '<div class="cmd"><span>'+esc(r.commands[m])+'</span><span class="btns">'
+      +'<button onclick="copyCmd(this)" data-c="'+esc(r.commands[m])+'">копі</button>'
+      +'<button class="'+(rec?"rec":"")+'" onclick=\'openShell("'+m+'")\'>'+(rec?"★ ":"")+'відкрити шел</button></span></div>';}).join("");
+  window._shellBody=body;
+  q("#missing").textContent=r.missing_tools.length?"Не встановлено: "+r.missing_tools.join(", ")+" — відповідні перевірки/шели недоступні, поки не поставиш (bash scripts/install-arch.sh).":"";
+}
+function copyCmd(b){navigator.clipboard.writeText(b.dataset.c);const t=b.textContent;b.textContent="✓";setTimeout(()=>b.textContent=t,900);}
+async function openShell(method){
+  const body=Object.assign({method},window._shellBody);
+  const r=await(await api("/api/shell",{method:"POST",body:JSON.stringify(body)})).json();
+  alert(r.ok?("Запущено "+r.launched+" у "+r.terminal):("Не вдалося: "+r.error));
+}
+
+// ---- Solvers ----
+const drop=q("#drop"),file=q("#file");
+drop.onclick=()=>file.click();
+drop.ondragover=e=>{e.preventDefault();drop.classList.add("over");};
+drop.ondragleave=()=>drop.classList.remove("over");
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");if(e.dataTransfer.files[0])send(e.dataTransfer.files[0]);};
+file.onchange=()=>{if(file.files[0])send(file.files[0]);};
+async function send(f){
+  q("#solveOut").style.display="block"; q("#solveText").textContent="працюю над "+f.name+"…";
+  const r=await(await api("/api/solve",{method:"POST",headers:{"X-Token":TOKEN,"X-Filename":f.name},body:f})).json();
+  q("#solveText").textContent=r.error?("помилка: "+r.error):r.output;
+}
+
+// ======================================================================
+// Аналізатор процесів — ДЕТЕРМІНОВАНІ правила (без ШІ).
+// Джерело правил = таблиця «червоних прапорців» у jeopardy/07-windows-rdp.md.
+// ======================================================================
+const SYS=["system","smss","csrss","wininit","services","lsass","svchost","winlogon",
+  "explorer","taskhostw","taskhost","dwm","spoolsv","runtimebroker","fontdrvhost",
+  "searchindexer","conhost","sihost","ctfmon","dllhost","lsaiso","searchapp","registry"];
+// надійні очікувані батьки (для аномалії батька)
+const EXP_PARENT={svchost:"services",lsass:"wininit",services:"wininit",
+  csrss:"smss",wininit:"smss",winlogon:"smss"};
+const SCRIPT_HOSTS=["powershell","pwsh","wscript","cscript","mshta","rundll32","regsvr32",
+  "cmd","certutil","bitsadmin","msbuild","installutil","regasm"];
+const CMD_BAD=[
+  [/-enc(odedcommand)?\b/i,"-enc (закодована команда)"],
+  [/\b-nop(rofile)?\b/i,"-nop"],
+  [/-w(indowstyle)?\s+hidden/i,"-w hidden"],
+  [/(executionpolicy|-ep?)\s+bypass/i,"bypass execpolicy"],
+  [/\bIEX\b|Invoke-Expression/i,"IEX"],
+  [/Download(String|File|Data)/i,"Download*"],
+  [/FromBase64String/i,"base64"],
+  [/Net\.WebClient|WebRequest|Start-BitsTransfer/i,"WebClient"],
+  [/\bcertutil\b/i,"certutil"],
+  [/\bbitsadmin\b/i,"bitsadmin"],
+  [/\bmshta\b/i,"mshta"],
+  [/https?:\/\//i,"URL у рядку"],
+];
+const SUSP_PATH=/\\Temp\\|\\AppData\\|\\Users\\|\\ProgramData\\|\\Downloads\\|\\Public\\|%temp%/i;
+const base=n=>(n||"").toLowerCase().replace(/\.exe$/,"").trim();
+
+function lev(a,b){ // Damerau/OSA: сусідня транспозиція (scvhost↔svchost) = 1
+  const m=a.length,n=b.length; if(Math.abs(m-n)>2) return 9;
+  const d=[]; for(let i=0;i<=m;i++) d[i]=[i];
+  for(let j=0;j<=n;j++) d[0][j]=j;
+  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++){
+    const cost=a[i-1]===b[j-1]?0:1;
+    d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+cost);
+    if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])
+      d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1);
+  }
+  return d[m][n];
+}
+function pathOk(nm,p){ // чи системний шлях правильний
+  const lp=p.toLowerCase();
+  if(nm==="explorer") return /\\windows\\explorer\.exe$/.test(lp)||/\\windows\\[^\\]+$/.test(lp.replace(/\\explorer\.exe$/,"\\x"));
+  return /\\windows\\(system32|syswow64)\\/.test(lp);
+}
+
+// --- парсери (CSV / Format-List) ---
+function parseCsv(text){
+  const rows=[];let row=[],f="",i=0,qd=false;
+  while(i<text.length){const c=text[i];
+    if(qd){ if(c==='"'){ if(text[i+1]==='"'){f+='"';i+=2;continue;} qd=false;i++;continue;} f+=c;i++;continue;}
+    if(c==='"'){qd=true;i++;continue;}
+    if(c===","){row.push(f);f="";i++;continue;}
+    if(c==="\r"){i++;continue;}
+    if(c==="\n"){row.push(f);rows.push(row);row=[];f="";i++;continue;}
+    f+=c;i++;}
+  if(f!==""||row.length){row.push(f);rows.push(row);}
+  return rows.filter(r=>!(r.length===1&&r[0].trim()===""));
+}
+const FIELDS={processid:"pid",parentprocessid:"ppid",name:"name",executablepath:"path",commandline:"cmd"};
+function fromCsv(text){
+  const rows=parseCsv(text); if(!rows.length) return null;
+  const head=rows[0].map(h=>h.toLowerCase().replace(/[^a-z]/g,""));
+  const idx={}; head.forEach((h,i)=>{if(FIELDS[h])idx[FIELDS[h]]=i;});
+  if(idx.name===undefined && idx.pid===undefined) return null;
+  const cols=new Set(Object.keys(idx));
+  const recs=rows.slice(1).map(r=>{const o={};for(const k in idx)o[k]=(r[idx[k]]||"").trim();return o;})
+    .filter(o=>(o.name&&o.name!=="")||o.pid);
+  return {recs,cols};
+}
+function fromFl(text){
+  const lines=text.replace(/\r/g,"").split("\n");
+  if(!/^\s*(ProcessId|Name|ParentProcessId|ExecutablePath|CommandLine)\s*:/mi.test(text)) return null;
+  const recs=[];let cur={},last=null,has=false;const cols=new Set();
+  const push=()=>{if(has){recs.push(cur);}cur={};has=false;last=null;};
+  for(const raw of lines){
+    if(/^\s*$/.test(raw)){push();continue;}
+    const m=raw.match(/^([A-Za-z][A-Za-z ]*?)\s*:\s?(.*)$/);
+    if(m){const key=m[1].toLowerCase().replace(/ /g,"");
+      if(FIELDS[key]){cur[FIELDS[key]]=m[2].trim();cols.add(FIELDS[key]);last=FIELDS[key];has=true;continue;}}
+    if(last){cur[last]=(cur[last]+" "+raw.trim()).trim();}
+  }
+  push();
+  return recs.length?{recs,cols}:null;
+}
+
+function analyze(recs){
+  const byPid={}; recs.forEach(r=>{if(r.pid)byPid[String(parseInt(r.pid,10))]=r;});
+  const pname=ppid=>{const p=byPid[String(parseInt(ppid,10))];return p?base(p.name):null;};
+  const out=recs.map(r=>{
+    const nm=base(r.name), p=r.path||"", cmd=r.cmd||"";
+    const flags=[]; let launcher=false;
+    // R1: системне імʼя не з System32
+    if(SYS.includes(nm) && p && !pathOk(nm,p))
+      flags.push(["r","системне імʼя, але шлях не System32"]);
+    // R2: одруківка в імені (схоже на системне, але не воно)
+    if(nm.length>=4 && !SYS.includes(nm)){
+      const near=SYS.find(s=>s.length>=4 && lev(nm,s)===1);
+      if(near) flags.push(["r","схоже на «"+near+"» — можлива одруківка"]);
+    }
+    // R3: аномальний батько
+    if(EXP_PARENT[nm] && r.ppid){const pn=pname(r.ppid);
+      if(pn && pn!==EXP_PARENT[nm]) flags.push(["r","батько «"+pn+"», очікується «"+EXP_PARENT[nm]+"»"]);}
+    // R4: підозрілий командний рядок
+    if(cmd){const hits=CMD_BAD.filter(([re])=>re.test(cmd)).map(([,t])=>t);
+      if(hits.length){flags.push(["r","cmd: "+hits.join(", ")]);
+        if(SCRIPT_HOSTS.includes(nm)) launcher=true;}}
+    // R5: підозріле розташування
+    if(p && SUSP_PATH.test(p)) flags.push(["o","шлях у Temp/AppData/Users…"]);
+    const score=flags.reduce((s,f)=>s+(f[0]==="r"?3:1),0);
+    return {r,nm,flags,score,launcher,parentName:r.ppid?pname(r.ppid):null};
+  });
+  out.sort((a,b)=>b.score-a.score || a.nm.localeCompare(b.nm));
+  return out;
+}
+
+q("#procBtn").onclick=()=>{
+  const text=q("#procIn").value;
+  const msg=q("#procMsg"); msg.textContent="";
+  if(!text.trim()){msg.innerHTML='<span class="warn">встав вивід у поле</span>';return;}
+  const parsed=fromCsv(text)||fromFl(text);
+  const outBox=q("#procOut");
+  if(!parsed){
+    outBox.style.display="block";
+    q("#procSummary").innerHTML='<span class="warn">Не можу надійно розпарсити цей вивід.</span> '
+      +'Причина: <code>Format-Table</code> переносить довгі рядки непередбачувано. Виконай на хості '
+      +'команду згори (<b>ConvertTo-Csv</b>) і встав її вивід — він однозначний. '
+      +'(Також приймається <code>Format-List</code>.)';
+    q("#procLead").innerHTML=""; q("#procTable").innerHTML=""; q("#procLnHint").style.display="none";
+    return;
+  }
+  const fmt=fromCsv(text)?"CSV":"Format-List";
+  const rows=analyze(parsed.recs);
+  renderProcs(rows,parsed.cols,fmt);
+};
+
+function renderProcs(rows,cols,fmt){
+  q("#procOut").style.display="block";
+  window._procRows=rows;
+  const have=["pid","ppid","name","path","cmd"].filter(c=>cols.has(c));
+  const nameRu={pid:"PID",ppid:"батько",name:"імʼя",path:"шлях",cmd:"командний рядок"};
+  const missing=["pid","ppid","name","path","cmd"].filter(c=>!cols.has(c));
+  const skipped=[];
+  if(!cols.has("path")) skipped.push("шляху (System32/Temp)");
+  if(!cols.has("ppid")) skipped.push("аномального батька");
+  if(!cols.has("cmd")) skipped.push("командного рядка");
+  const susp=rows.filter(r=>r.score>0);
+  const red=rows.filter(r=>r.flags.some(f=>f[0]==="r")).length;
+  const org=susp.length-red;
+  let s="Розібрано <b>"+rows.length+"</b> процесів (формат: "+fmt+"). Колонки: <b>"
+    +have.map(c=>nameRu[c]).join(", ")+"</b>.";
+  if(missing.length) s+=' <span class="warn">Немає: '+missing.map(c=>nameRu[c]).join(", ")
+    +(skipped.length?" → не застосовано правил: "+skipped.join(", "):"")+"</span>";
+  s+="<br>Підозрілих: <b>"+susp.length+"</b> ";
+  s+='(<span class="pill bad">🔴 '+red+'</span> <span class="pill unk">🟠 '+org+'</span>).';
+  q("#procSummary").innerHTML=s;
+
+  // «хто запустив малвар» — найцінніше для завдання
+  const launchers=rows.filter(r=>r.launcher);
+  q("#procLead").innerHTML=launchers.length?launchers.map(r=>{
+    const pid=r.r.pid?esc(r.r.pid):"?";
+    const par=r.parentName?("<b>"+esc(r.parentName)+"</b> (PID "+esc(r.r.ppid)+")"):"невідомий (батька нема у виводі)";
+    return '<div class="lead">🔪 <b>'+esc(r.r.name)+'</b> (PID '+pid+') схоже на запуск малвару. '
+      +'Його запустив → '+par+'. <span class="muted">Клікни рядок у таблиці, щоб побачити весь ланцюжок.</span></div>';
+  }).join(""):"";
+
+  // таблиця
+  let t='<table class="procs"><thead><tr><th>Підозра</th><th>PID</th><th>Батько</th><th>Імʼя</th>'
+    +'<th>Шлях</th><th>Командний рядок</th><th>Причини</th></tr></thead><tbody>';
+  for(const r of rows){
+    const sp=r.score>=3?'<span class="pill bad">висока</span>':r.score>0?'<span class="pill unk">низька</span>':'<span class="muted">—</span>';
+    const pid=r.r.pid?esc(r.r.pid):"—";
+    const par=r.r.ppid?esc(r.r.ppid)+(r.parentName?" "+esc(r.parentName):""):"—";
+    const chips=r.flags.length?'<div class="chips">'+r.flags.map(f=>'<span class="chip '+f[0]+'">'+esc(f[1])+'</span>').join("")+'</div>':'<span class="muted">—</span>';
+    const clk=r.r.pid?' class="clk" onclick="chainHi('+parseInt(r.r.pid,10)+')"':'';
+    t+='<tr id="prow-'+(r.r.pid?parseInt(r.r.pid,10):"x")+'"'+clk+'>'
+      +'<td>'+sp+'</td><td><code>'+pid+'</code></td><td>'+par+'</td>'
+      +'<td><b>'+esc(r.r.name||"—")+'</b></td>'
+      +'<td><span class="cmdcell" title="'+esc(r.r.path||"")+'">'+esc(r.r.path||"—")+'</span></td>'
+      +'<td><span class="cmdcell" title="'+esc(r.r.cmd||"")+'">'+esc(r.r.cmd||"—")+'</span></td>'
+      +'<td>'+chips+'</td></tr>';
+  }
+  q("#procTable").innerHTML=t+"</tbody></table>";
+  q("#procLnHint").style.display="none";
+}
+
+function chainHi(pid){
+  document.querySelectorAll("#procTable tr").forEach(tr=>tr.classList.remove("ln-self","ln-parent","ln-child"));
+  const rows=window._procRows||[];
+  const self=rows.find(r=>r.r.pid&&parseInt(r.r.pid,10)===pid); if(!self)return;
+  const sEl=document.getElementById("prow-"+pid); if(sEl)sEl.classList.add("ln-self");
+  // батько
+  let pName=null;
+  if(self.r.ppid){const pp=parseInt(self.r.ppid,10);const pEl=document.getElementById("prow-"+pp);
+    if(pEl){pEl.classList.add("ln-parent");const pr=rows.find(r=>r.r.pid&&parseInt(r.r.pid,10)===pp);pName=pr?pr.r.name:null;}}
+  // діти
+  let kids=0;
+  rows.forEach(r=>{if(r.r.ppid&&parseInt(r.r.ppid,10)===pid){const el=document.getElementById("prow-"+parseInt(r.r.pid,10));if(el){el.classList.add("ln-child");kids++;}}});
+  const h=q("#procLnHint");h.style.display="block";
+  h.innerHTML='Ланцюжок для <b class="s">'+esc(self.r.name)+'</b> (PID '+pid+'): '
+    +'<b class="p">зелений</b> — хто запустив'+(pName?" ("+esc(pName)+")":" (нема у виводі)")
+    +', <b class="c">жовтий</b> — кого запустив він ('+kids+').';
+}
+
+// ---- Cheats ----
+const CHEATS=["INDEX.md","CHEATSHEET.md","jeopardy/00-overview.md","jeopardy/01-web.md",
+  "jeopardy/02-crypto.md","jeopardy/03-forensics-stego.md","jeopardy/04-reversing-pwn.md",
+  "jeopardy/05-osint.md","jeopardy/06-encoding-misc.md","jeopardy/07-windows-rdp.md"];
+const nice=n=>n.replace("jeopardy/","").replace(".md","");
+q("#cheatLinks").innerHTML=CHEATS.map(c=>'<a data-f="'+c+'" onclick="loadCheat(\''+c+'\')">'+nice(c)+"</a>").join("");
+async function loadCheat(name){
+  document.querySelectorAll(".cheatlinks a").forEach(a=>a.classList.toggle("on",a.dataset.f===name));
+  q("#cheatBody").innerHTML="<p class='muted'>…</p>";
+  try{
+    const r=await(await api("/api/cheats?file="+encodeURIComponent(name))).json();
+    q("#cheatBody").innerHTML=r.error?("<p class='warn'>"+r.error+"</p>"):mdToHtml(r.text);
+  }catch(e){q("#cheatBody").innerHTML="<p class='warn'>помилка: "+e+"</p>";}
+}
+</script>
+</body>
+</html>
