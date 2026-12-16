@@ -252,6 +252,72 @@ Get-Item C:\шлях\до\файлу -Stream * | Select Stream,Length   # при
 
 ---
 
+## Знайти файл, який записав/змінив процес (і куди взагалі дивитися)
+
+Windows не зберігає «хто записав цей файл» у самому файлі. Тому дивись двома шляхами:
+**(A)** за часом/місцем — де і коли зʼявився файл; **(B)** за процесом — хто його тримає/писав.
+
+### Куди дивитися (типові місця, де лишають файли)
+
+```powershell
+$env:TEMP ; $env:APPDATA ; $env:LOCALAPPDATA        # C:\Users\<u>\AppData\...
+C:\Windows\Temp ; C:\ProgramData ; C:\Users\Public  # загальні «смітники»
+"$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup"   # автозапуск
+C:\$Recycle.Bin ; "$env:USERPROFILE\Downloads"      # корзина, завантаження
+# + альтернативні потоки (ADS) — приховане «в хвості» файлу:
+Get-Item C:\path\file -Stream * | Select Stream,Length
+```
+
+### (A) За часом — таймлайн змін (найшвидше без інструментів)
+
+```powershell
+# нещодавно змінені/створені файли (те, що «підкинули»):
+Get-ChildItem C:\ -Recurse -File -EA SilentlyContinue |
+  Where LastWriteTime -gt (Get-Date).AddHours(-24) |
+  Sort LastWriteTime -Desc | Select FullName,LastWriteTime,Length -First 50
+
+# журнал змін NTFS (які саме файли створені/змінені/видалені + причина + час):
+fsutil usn readjournal C: csv | more
+#   reason: FileCreate / DataOverwrite / FileDelete — PID нема, але є точний файл і час
+```
+
+### (B) За процесом — хто тримає/писав файл
+
+```powershell
+# 1) хто ТРИМАЄ файл відкритим ЗАРАЗ (Sysinternals handle — поклади в офлайн-арсенал):
+handle64 C:\path\suspdiv.dat        # → Process + PID
+handle64 -p <PID>                   # зворотно: усі файли, відкриті цим процесом
+
+# 2) Resource Monitor: resmon → вкладка Disk → "Disk Activity" = File + Image(процес)
+# 3) Procmon (Sysinternals) — головний інструмент для «хто пише у файл»:
+#    Filter → Path contains C:\path  ·  Operation is WriteFile/CreateFile → колонка Process Name+PID
+#    (Capture увімкни ДО події; для подій до входу — Enable Boot Logging)
+
+# 4) Sysmon, якщо стоїть на хості (запис файлів логуються з процесом):
+Get-WinEvent -LogName Microsoft-Windows-Sysmon/Operational |
+  Where Id -eq 11 | Select TimeCreated,Message -First 20     # Id 11 = FileCreate
+
+# 5) без інструментів — кореляція за часом: час файлу ↔ який процес стартував тоді
+Get-Process | Select Name,Id,Path,StartTime | Sort StartTime
+Get-ChildItem C:\Windows\Prefetch\*.pf | Sort LastWriteTime -Desc | Select Name,LastWriteTime
+```
+
+### Як перевірити знайдений файл (нормальний чи підкинутий)
+
+```powershell
+Get-Item file | Select CreationTime,LastWriteTime,LastAccessTime  # timestomp? (Create ПІЗНІШЕ за Write — підозра)
+Get-Content file -Stream Zone.Identifier    # звідки завантажено (URL джерела, якщо з інету)
+Get-AuthenticodeSignature file | Select Status,SignerCertificate  # підпис
+Get-FileHash file -Algorithm SHA256         # хеш → звір із відомим/базою
+Select-String -Path file -Pattern 'flag\{|http|powershell|-enc'   # швидкий вміст
+# sigcheck -a -h -e file   (Sysinternals: версія+підпис+хеші+entropy; висока entropy = упаковано)
+```
+
+> Зв'язка з «злим процесом»: знайшла підозрілий PID (вкладка **Процеси**) → `handle64 -p <PID>`
+> покаже, які файли він відкрив/пише; а його `CommandLine`/cwd із `Get-CimInstance` підкаже, **куди** саме.
+
+---
+
 ## Забрати знайдене до себе
 
 ```powershell
