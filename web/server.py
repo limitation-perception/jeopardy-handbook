@@ -109,13 +109,13 @@ def run(cmd, env=None, timeout=CHECK_TIMEOUT):
     except subprocess.TimeoutExpired:
         return 124, "(timeout)"
     except FileNotFoundError:
-        return 127, "(інструмент не знайдено)"
+        return 127, "(tool not found)"
 
 def nxc_check(proto, tools, host, user, pw, nthash):
     """proto ∈ {winrm, ssh, rdp}. Повертає dict зі статусом."""
     nxc = tools["nxc"]
     if not nxc:
-        return {"state": "unknown", "why": "немає netexec/nxc — не можу перевірити креди"}
+        return {"state": "unknown", "why": "no netexec/nxc — can't verify creds"}
     cmd = [nxc, proto, host, "-u", user]
     if nthash:
         cmd += ["-H", nthash]
@@ -125,15 +125,15 @@ def nxc_check(proto, tools, host, user, pw, nthash):
     pwned = "Pwn3d!" in out or "(Pwn3d" in out
     ok = "[+]" in out
     if ok:
-        return {"state": "ok", "admin": pwned, "why": "креди підходять" + (" (admin!)" if pwned else "")}
+        return {"state": "ok", "admin": pwned, "why": "creds valid" + (" (admin!)" if pwned else "")}
     if "[-]" in out:
-        return {"state": "bad", "why": "креди відхилені"}
-    return {"state": "unknown", "why": "незрозуміла відповідь nxc", "raw": out[-400:]}
+        return {"state": "bad", "why": "creds rejected"}
+    return {"state": "unknown", "why": "unclear nxc response", "raw": out[-400:]}
 
 def ssh_check(tools, host, user, pw):
     """Перевірка SSH-кредів без nxc: через sshpass (пароль у env, не в argv)."""
     if not (tools["sshpass"] and tools["ssh"]):
-        return {"state": "unknown", "why": "немає sshpass — перевірити пароль по SSH не можу"}
+        return {"state": "unknown", "why": "no sshpass — can't verify SSH password"}
     env = dict(os.environ, SSHPASS=pw)
     cmd = [tools["sshpass"], "-e", tools["ssh"],
            "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
@@ -141,8 +141,8 @@ def ssh_check(tools, host, user, pw):
            f"{user}@{host}", "whoami"]
     rc, out = run(cmd, env=env)
     if rc == 0:
-        return {"state": "ok", "why": "вхід по SSH працює"}
-    return {"state": "bad", "why": "SSH-вхід не вдався", "raw": out[-300:]}
+        return {"state": "ok", "why": "SSH login works"}
+    return {"state": "bad", "why": "SSH login failed", "raw": out[-300:]}
 
 
 def build_commands(host, user, pw, nthash, tools):
@@ -171,7 +171,7 @@ def do_check(data):
     pw = data.get("password") or ""
     nthash = (data.get("nthash") or "").strip()
     if not HOST_RE.match(host):
-        return {"error": "некоректний IP/host"}
+        return {"error": "invalid IP/host"}
     tools = tools_status()
     ports = scan_ports(host)
     auth = {}
@@ -190,17 +190,17 @@ def do_check(data):
     verdict, rec = [], None
     def openp(name, port): return ports.get(port)
     if auth.get("winrm", {}).get("state") == "ok":
-        rec = "winrm"; verdict.append("✅ WinRM: креди підходять — багато сесій, раджу це.")
+        rec = "winrm"; verdict.append("✅ WinRM: creds valid — many sessions, recommended.")
     elif openp("winrm", 5985) and auth.get("winrm", {}).get("state") == "bad":
-        verdict.append("⚠ WinRM(5985) відкритий, але креди відхилені.")
+        verdict.append("⚠ WinRM(5985) open, but creds rejected.")
     if auth.get("ssh", {}).get("state") == "ok":
-        rec = rec or "ssh"; verdict.append("✅ SSH: вхід працює — теж багато сесій.")
+        rec = rec or "ssh"; verdict.append("✅ SSH: login works — also many sessions.")
     elif openp("ssh", 22) and auth.get("ssh", {}).get("state") == "bad":
-        verdict.append("⚠ SSH(22) відкритий, креди відхилені.")
+        verdict.append("⚠ SSH(22) open, creds rejected.")
     if rec is None and openp("rdp", 3389):
-        rec = "rdp"; verdict.append("➜ Лишається RDP(3389) — але це ОДНА сесія на всіх (Windows-ліміт).")
+        rec = "rdp"; verdict.append("➜ Only RDP(3389) left — but that's ONE session for everyone (Windows limit).")
     if not any(ports.values()):
-        verdict.append("❌ Жоден із портів 22/445/3389/5985/5986 не відкритий. Перевір IP/VPN.")
+        verdict.append("❌ None of ports 22/445/3389/5985/5986 are open. Check IP/VPN.")
     for proto in ("winrm", "ssh", "rdp"):
         a = auth.get(proto)
         if a and a["state"] == "unknown":
@@ -232,15 +232,15 @@ def do_shell(data):
     cmds = build_commands(host, user, pw, nthash, tools)
     cmd = cmds.get(method)
     if not cmd:
-        return {"error": f"немає команди для методу '{method}'"}
+        return {"error": f"no command for method '{method}'"}
     # перевірити, що бінар існує
     if not shutil.which(cmd[0]):
-        return {"error": f"не встановлено: {cmd[0]}. Встанови його або скопіюй команду вручну."}
+        return {"error": f"not installed: {cmd[0]}. Install it or copy the command manually."}
     term = find_terminal()
     if not term:
-        return {"error": "не знайдено термінал-емулятор (alacritty/kitty/…). Скопіюй команду вручну."}
+        return {"error": "no terminal emulator found (alacritty/kitty/…). Copy the command manually."}
     if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
-        return {"error": "немає графічної сесії ($DISPLAY/$WAYLAND_DISPLAY). Скопіюй команду вручну."}
+        return {"error": "no graphical session ($DISPLAY/$WAYLAND_DISPLAY). Copy the command manually."}
     inner = " ".join(shlex.quote(a) for a in cmd)
     # ssh через sshpass потребує SSHPASS у env запущеного терміналу
     env = dict(os.environ)
@@ -251,14 +251,14 @@ def do_shell(data):
         subprocess.Popen(wrapped, env=env, start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as e:  # гучно, не тихо
-        return {"error": f"не вдалося запустити термінал: {e}"}
+        return {"error": f"failed to launch terminal: {e}"}
     return {"ok": True, "launched": cmd[0], "terminal": term[0]}
 
 
 def do_solve(filename, blob):
     """Зберегти аплоуд у temp і прогнати через ../scripts/ctf (він кличе солвери)."""
     if not CTF.exists():
-        return {"error": f"немає {CTF}"}
+        return {"error": f"missing {CTF}"}
     d = tempfile.mkdtemp(prefix="jeopardy_")
     safe = os.path.basename(filename) or "artifact"
     path = os.path.join(d, safe)
@@ -304,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/":
             if not self._auth_ok():
-                return self._send(403, "<h1>403</h1>Відкрий URL із токеном, надрукований у терміналі.", "text/html")
+                return self._send(403, "<h1>403</h1>Open the URL with the token printed in the terminal.", "text/html")
             return self._send(200, (ROOT / "index.html").read_text(encoding="utf-8")
                               .replace("__TOKEN__", TOKEN), "text/html")
         if not self._auth_ok():
@@ -352,18 +352,18 @@ def main():
     ap.add_argument("--bind", default="127.0.0.1")
     args = ap.parse_args()
     if not (ROOT / "index.html").exists():
-        raise SystemExit(f"немає {ROOT/'index.html'}")
+        raise SystemExit(f"missing {ROOT/'index.html'}")
     srv = ThreadingHTTPServer((args.bind, args.port), Handler)
     url = f"http://{args.bind if args.bind != '0.0.0.0' else '<твій-IP>'}:{args.port}/?token={TOKEN}"
     print("Jeopardy web UI")
-    print(f"  відкрий:  {url}")
+    print(f"  open:  {url}")
     if args.bind == "0.0.0.0":
-        print("  (0.0.0.0 — доступно команді по мережі; токен обовʼязковий)")
-    print("  Ctrl+C щоб зупинити")
+        print("  (0.0.0.0 — reachable by your team over the network; token required)")
+    print("  Ctrl+C to stop")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        print("\nзупинено")
+        print("\nstopped")
 
 
 if __name__ == "__main__":
