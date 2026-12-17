@@ -64,12 +64,13 @@ xfreerdp /v:TARGET /u:user /p:'password' /cert:ignore +clipboard \
 1. **Клієнт має дозволити буфер.** У `xfreerdp3` — прапорець `+clipboard` (вже є в командах вище).
    У Remmina — у налаштуваннях підключення ввімкни «Share clipboard» / «Спільний буфер».
 2. **На хості помер `rdpclip.exe`.** Найчастіша причина, коли буфер «раптом перестав». Перезапусти
-   його **в сесії на хості** (cmd/PowerShell):
-   ```cmd
-   taskkill /im rdpclip.exe /f
-   rdpclip.exe
-   ```
-   Після цього копіпаст в обидva боки оживає, без переконекту.
+   його **в сесії на хості** (cmd/PowerShell) — після цього копіпаст в обидва боки оживає, без переконекту:
+
+```cmd
+taskkill /im rdpclip.exe /f
+rdpclip.exe
+```
+
 3. **Якщо буфер усе одно не йде — обійди його.** Текст/файли на хост і без clipboard:
    - **Спільна тека (найзручніше):** `xfreerdp3 … /drive:share,/tmp/share` → на хості зʼявляється
      диск «share», кидаєш туди файл зі свого боку.
@@ -81,6 +82,78 @@ xfreerdp /v:TARGET /u:user /p:'password' /cert:ignore +clipboard \
 4. **Радикальне рішення — не використовувати RDP для вводу.** Якщо є WinRM/SSH (Варіант A), у тебе
    звичайний термінал на Arch → **копіпаст працює нативно**, проблема зникає. Для «знайти і ввести
    як прапор» шелл узагалі зручніший за GUI.
+
+---
+
+## Підняти SSH на хості (щоб отримати шелл замість GUI)
+
+Коли по цілі лише RDP, а ти **адмін** у сесії — підніми SSH (або WinRM) прямо на хості. Тоді
+заходиш звичайним `ssh` зі свого Arch, шелл нормальний, **копіпаст працює нативно в обидва боки**.
+Відкривай PowerShell **від імені адміністратора** (Пуск → PowerShell → ПКМ → Run as administrator).
+
+### Варіант 1 — OpenSSH з компонентів Windows (якщо хост має інтернет / FoD)
+
+```powershell
+# 0) чи доступний компонент:
+Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*'
+# 1) встановити сервер:
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+# 2) запустити + автозапуск:
+Start-Service sshd
+Set-Service -Name sshd -StartupType Automatic
+# 3) дозволити порт 22 у фаєрволі (інсталятор зазвичай додає — переконайся):
+New-NetFirewallRule -Name sshd -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22
+# 4) (опц.) зробити шелл за замовчуванням PowerShell, а не cmd:
+New-ItemProperty -Path "HKLM:\SOFTWARE\OpenSSH" -Name DefaultShell -Value "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -PropertyType String -Force
+# 5) перевірити, що слухає:
+Get-Service sshd ; Get-NetTCPConnection -LocalPort 22 -State Listen
+```
+
+### Варіант 2 — portable OpenSSH (хост БЕЗ інтернету, частий кейс на CTF)
+
+`Add-WindowsCapability` без інтернету впаде. Тоді візьми `OpenSSH-Win64.zip` (PowerShell/Win32-OpenSSH,
+завантаж **вдома наперед**), залий на хост (через `/drive`, SMB або HTTP — див. блок про буфер вище):
+
+```powershell
+Expand-Archive C:\Temp\OpenSSH-Win64.zip -DestinationPath C:\
+powershell -ExecutionPolicy Bypass -File C:\OpenSSH-Win64\install-sshd.ps1
+New-NetFirewallRule -Name sshd -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22
+Start-Service sshd ; Set-Service sshd -StartupType Automatic
+```
+
+### Варіант cmd (якщо PowerShell недоступний, сервіс уже встановлений)
+
+```cmd
+sc query sshd
+net start sshd
+sc config sshd start= auto
+netsh advfirewall firewall add rule name="sshd" dir=in action=allow protocol=TCP localport=22
+```
+
+### Зайти з Arch і (опц.) ключ замість пароля
+
+```bash
+ssh Administrator@TARGET            # пароль; Connect-вкладка теж побачить 22 і дасть команду
+```
+Вхід по ключу для **адмінів** кладеться НЕ в `~/.ssh`, а у
+`C:\ProgramData\ssh\administrators_authorized_keys` (права: лише Administrators+SYSTEM).
+На хості (PowerShell від адміна):
+
+```powershell
+$k = 'ssh-ed25519 AAAA...твій_публічний_ключ'
+$f = "$env:ProgramData\ssh\administrators_authorized_keys"
+Set-Content $f $k -Encoding ascii
+icacls $f /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F"
+```
+
+### Альтернатива — WinRM (вмикається БЕЗ інтернету)
+
+Якщо SSH-компонента нема, а інтернету на хості теж — WinRM піднімається локально й одразу:
+
+```powershell
+Enable-PSRemoting -Force          # вмикає WinRM (порт 5985) без інтернету
+```
+Тоді зі свого Arch: `evil-winrm -i TARGET -u Administrator -p 'password'`.
 
 ---
 
@@ -225,6 +298,72 @@ schtasks /query /fo LIST /v | findstr /i "Task To Run"
 `autoruns64.exe` — усі точки автозапуску; `sigcheck.exe` — перевірка підписів; `tcpview.exe` — хто
 на мережі. Завантаж Sysinternals Suite наперед (вдома) і залий на хост через `/drive` або HTTP.
 У Process Explorer підсвічені: фіолетовий = упакований (часто зло), без підпису = перевір окремо.
+
+---
+
+## Хто і звідки: IP зловмисника та час його входу (Security.evtx)
+
+Головне джерело — журнал **Security**. Ключові події:
+
+| Event ID | Що це |
+|---|---|
+| **4624** | успішний вхід — акаунт, тип, **джерельний IP** (`IpAddress`), час, LogonId |
+| **4625** | НЕвдалий вхід (брутфорс) — теж із джерельним IP |
+| **4634 / 4647** | вихід (для тривалості сесії по LogonId) |
+| **4672** | вхід із адмін-правами |
+| **4688** | створення процесу (що запускали; з CommandLine, якщо ввімкнено) + SubjectLogonId |
+| **1102** | журнал аудиту очищено (зловмисник замітає сліди) |
+
+Типи входу (`LogonType`): **2**=консоль, **3**=мережа (SMB/WinRM), **10**=RDP, 7=розблокування,
+8=мережа відкритим паролем, 5=сервіс.
+
+### IP зловмисника — усі віддалені входи з джерельним IP
+
+```powershell
+Get-WinEvent -FilterHashtable @{LogName='Security';Id=4624} | ForEach-Object {
+  $x=[xml]$_.ToXml(); $d=@{}; $x.Event.EventData.Data | % { $d[$_.Name]=$_.'#text' }
+  [pscustomobject]@{ Time=$_.TimeCreated; User=$d['TargetUserName']; Type=$d['LogonType'];
+    IP=$d['IpAddress']; Port=$d['IpPort']; LogonId=$d['TargetLogonId'] }
+} | Where-Object { $_.IP -and $_.IP -notin '-','127.0.0.1','::1' } | Sort-Object Time | Format-Table -Auto
+```
+Зловмисник — вхід із чужого IP (часто Type 3 або 10). Його **час входу = поле Time** того 4624.
+
+### Час входу САМЕ зловмисника (не останній!)
+
+Входів багато, тому фільтруй за акаунтом або IP, а не бери найсвіжіший:
+
+```powershell
+... | Where-Object { $_.User -eq 'baduser' } | Sort-Object Time    # за акаунтом
+... | Where-Object { $_.IP   -eq '10.10.3.7' }                     # за IP → Time першого 4624
+```
+
+### Звʼязати процес/команду → IP (хто виконав команди)
+
+```powershell
+# 1) підозрілий процес у 4688 → візьми SubjectLogonId:
+Get-WinEvent -FilterHashtable @{LogName='Security';Id=4688} | ForEach-Object {
+  $x=[xml]$_.ToXml(); $d=@{}; $x.Event.EventData.Data | % { $d[$_.Name]=$_.'#text' }
+  [pscustomobject]@{Time=$_.TimeCreated;Proc=$d['NewProcessName'];Cmd=$d['CommandLine'];
+    User=$d['SubjectUserName'];LogonId=$d['SubjectLogonId']} }
+# 2) той самий LogonId у 4624 → його IpAddress = IP зловмисника
+```
+
+### Якщо IP не в Security (вхід був не по логіну, а через діру)
+
+- **RDP:** `Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational` **Event 1149**
+  (user + джерельний IP на конекті); `…-LocalSessionManager/Operational` 21/25.
+- **WinRM:** `Microsoft-Windows-WinRM/Operational`.
+- **Веб-RCE:** IP у логах веб-сервера, не в Security — IIS `C:\inetpub\logs\LogFiles\W3SVC*\*.log`,
+  або nginx/apache на хості.
+- **PowerShell-команди:** `Microsoft-Windows-PowerShell/Operational` **4104** (script block) — самі команди.
+
+### Офлайн, через набір (якщо витягла .evtx до себе)
+
+```bash
+python3 $KIT/tools/evtx.py Security.evtx --logons      # входи (4624) + IP/час
+python3 $KIT/tools/evtx.py Security.evtx --id 4688     # запущені процеси/команди
+python3 $KIT/tools/evtx.py Security.evtx --id 4625     # джерела брутфорсу
+```
 
 ---
 
